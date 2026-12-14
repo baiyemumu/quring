@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.so
+qam_tls_link
+*.db
+*.dat
+*.log
+data-*/
+qam-testnet-data/
+node_key.json
+miner_key.json
+wallet*.json
+.env
+.DS_Store

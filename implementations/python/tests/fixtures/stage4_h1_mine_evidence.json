@@ -1,0 +1,54 @@
+{
+  "header_hash": "cbe9062773972bb2aa715c8e0fc17af82c11a15537c89bdfe9f4d6914ca38f11",
+  "target": "2**224",
+  "started_unix": 1796746828.709834,
+  "free_gb": 62,
+  "nvidia_smi_before": "0, 0 %, 180 MiB\n1, 0 %, 144 MiB\n2, 0 %, 1 MiB\n3, 0 %, 1 MiB\n",
+  "verify_stdout_tail": [
+    "  mix=cfb6442c0e52662873c86a066e30968ed2a2f5e89b2e14ae2a23d0ab709854f6",
+    "  result=a719906778aa3774ea55f25f4ffcf54ec9e1b6a0198ea3aa4fc0809f2f344f2c",
+    "verify_all=PASS 5/5"
+  ],
+  "elapsed_s": 34.038,
+  "winner_gpu": 2,
+  "per_gpu_log_tail": {
+    "0": [
+      "dag_h2d_copy: bytes=1073739904 seconds=0.221 GB/s=4.85",
+      "dag_load_total: seconds=0.931 (disk_read + H2D)",
+      "mine device=0 chunk_end=268435456 scanned=268435456 elapsed=7.81 rate=34.37 MH/s found=no",
+      "mine device=0 chunk_end=536870912 scanned=536870912 elapsed=15.62 rate=34.38 MH/s found=no",
+      "mine device=0 chunk_end=805306368 scanned=805306368 elapsed=23.43 rate=34.38 MH/s found=no",
+      "mine device=0 chunk_end=1073741824 scanned=1073741824 elapsed=31.23 rate=34.38 MH/s found=no"
+    ],
+    "1": [
+      "dag_h2d_copy: bytes=1073739904 seconds=0.203 GB/s=5.29",
+      "dag_load_total: seconds=0.888 (disk_read + H2D)",
+      "mine device=1 chunk_end=4563402752 scanned=268435456 elapsed=7.79 rate=34.45 MH/s found=no",
+      "mine device=1 chunk_end=4831838208 scanned=536870912 elapsed=15.56 rate=34.49 MH/s found=no",
+      "mine device=1 chunk_end=5100273664 scanned=805306368 elapsed=23.31 rate=34.55 MH/s found=no",
+      "mine device=1 chunk_end=5368709120 scanned=1073741824 elapsed=31.05 rate=34.58 MH/s found=no"
+    ],
+    "2": [
+      "dag_load_total: seconds=0.928 (disk_read + H2D)",
+      "mine device=2 chunk_end=8858370048 scanned=268435456 elapsed=7.75 rate=34.66 MH/s found=no",
+      "mine device=2 chunk_end=9126805504 scanned=536870912 elapsed=15.49 rate=34.66 MH/s found=no",
+      "mine device=2 chunk_end=9395240960 scanned=805306368 elapsed=23.23 rate=34.67 MH/s found=no",
+      "mine device=2 chunk_end=9663676416 scanned=1073741824 elapsed=30.97 rate=34.67 MH/s found=YES",
+      "FOUND nonce=9503385187 scanned=1073741824 elapsed=30.97 rate=34.67 MH/s"
+    ],
+    "3": [
+      "dag_h2d_copy: bytes=1073739904 seconds=0.215 GB/s=5.00",
+      "dag_load_total: seconds=0.924 (disk_read + H2D)",
+      "mine device=3 chunk_end=13153337344 scanned=268435456 elapsed=7.75 rate=34.63 MH/s found=no",
+      "mine device=3 chunk_end=13421772800 scanned=536870912 elapsed=15.49 rate=34.65 MH/s found=no",
+      "mine device=3 chunk_end=13690208256 scanned=805306368 elapsed=23.24 rate=34.66 MH/s found=no",
+      "mine device=3 chunk_end=13958643712 scanned=1073741824 elapsed=30.98 rate=34.66 MH/s found=no"
+    ]
+  },
+  "total_scanned_lower_bound": 4294967296,
+  "nonce": 9503385187,
+  "winner_scanned": 1073741824,
+  "found_file": "FOUND nonce=9503385187\nheader=cbe9062773972bb2aa715c8e0fc17af82c11a15537c89bdfe9f4d6914ca38f11\ndevice=2\nscanned=1073741824\nelapsed=30.973\n",
+  "aggregate_rate_MH_s_lower_bound": 126.18,
+  "status": "FOUND"
+}

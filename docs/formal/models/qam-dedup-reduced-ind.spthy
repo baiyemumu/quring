@@ -1,0 +1,78 @@
+/* ==========================================================================
+ * QAM NODEID 去重约简模型（2026-12-12，分解引理攻坚线1）
+ * 基准：qam-dedup-v719.spthy（157 行，md5 b55ea690108afb3c328a2071048898ea）
+ * 引理 D1/D2/D3/D4/D5 陈述与基准文件逐字相同；只约简规则：
+ *  R-a 删 RecvNodeidFirst：它是 RecvNodeidLater 在 d='none' 时的特例
+ *      （Neq('none', h(msg)) 恒真，h(...) 与 'none' 头符号不同），
+ *      每条 First 步都是 Later 步，Accept 动作相同。
+ *  R-b 删 St_Sess：每 sid 恰一份、被所有规则消费后原样产生；去重
+ *      转移的串行化已由线性事实 Dedup(sid,.) 本身保证，St_Sess 不
+ *      约束 Dedup 转移的集合，只增加前提溯源分支。
+ *  R-c 删 SendNodeid，改 NewSession 直接 Out(~sid)：原模型攻击者靠
+ *      Send 的 Out 明文得知 sid，且 Send 可在建会话后立即发生；
+ *      Send 额外泄漏的新鲜 ~m/~rnd 只是攻击者可自备的新鲜名，
+ *      对 Accept/Reject 序列的影响仅差一个新鲜名重命名（引理只
+ *      量化 sid/m/dg 的等式，重命名下真值不变）。
+ * 语义等价论证（人工，未机器核查）见
+ * formal-decomposed-lemmas-report-20261212.md。本文件证明的是约简
+ * 模型里的引理；推出原模型引理须经上述等价论证。完整 H6 仍未
+ * 验证，整链仍未证明。
+ * ==========================================================================
+ */
+
+theory QAM_Dedup_Reduced_Ind
+begin
+
+builtins: hashing
+
+restriction Neq: "All x y #i. Neq(x, y) @ #i ==> not (x = y)"
+
+rule NewSession:
+  [ Fr(~sid) ]
+  --[ ]->
+  [ Dedup(~sid, 'none'), Out(~sid) ]
+
+rule RecvNodeidAccept:
+  [ Dedup(sid, d)
+  , In(<'nodeid', sid, m, rnd>)
+  ]
+  --[ Neq(d, h(<'nodeid', sid, m, rnd>))
+     , AcceptNodeid(sid, m, h(<'nodeid', sid, m, rnd>)) ]->
+  [ Dedup(sid, h(<'nodeid', sid, m, rnd>)) ]
+
+rule RecvNodeidDup:
+  [ Dedup(sid, h(<'nodeid', sid, m, rnd>))
+  , In(<'nodeid', sid, m, rnd>)
+  ]
+  --[ RejectNodeid(sid, m, h(<'nodeid', sid, m, rnd>)) ]->
+  [ Dedup(sid, h(<'nodeid', sid, m, rnd>)) ]
+
+lemma dedup_hit_rejected [use_induction]:
+  "All sid m dg #i. RejectNodeid(sid, m, dg) @ #i
+   ==> (Ex #j. AcceptNodeid(sid, m, dg) @ #j & #j < #i)"
+
+lemma dedup_reject_is_latest_accept [use_induction]:
+  "All sid m dg #i. RejectNodeid(sid, m, dg) @ #i
+   ==> (Ex #j. AcceptNodeid(sid, m, dg) @ #j & #j < #i
+      & (All #k dg2. AcceptNodeid(sid, m, dg2) @ #k & #j < #k & #k < #i
+         ==> dg2 = dg))"
+
+lemma dedup_boundary_replay_accepted:
+  exists-trace
+  "Ex sid m dg1 dg2 #i #j #k. AcceptNodeid(sid, m, dg1) @ #i
+   & AcceptNodeid(sid, m, dg2) @ #j
+   & AcceptNodeid(sid, m, dg1) @ #k & #i < #j & #j < #k
+   & not (dg1 = dg2)"
+
+lemma dedup_resign_accepted:
+  exists-trace
+  "Ex sid m dg1 dg2 #i #j. AcceptNodeid(sid, m, dg1) @ #i
+   & AcceptNodeid(sid, m, dg2) @ #j & #i < #j & not (dg1 = dg2)"
+
+lemma dedup_single_slot [use_induction]:
+  "All sid m dg #i #j. AcceptNodeid(sid, m, dg) @ #i
+   & AcceptNodeid(sid, m, dg) @ #j & #i < #j
+   ==> (Ex #k dg2 m2. AcceptNodeid(sid, m2, dg2) @ #k
+      & #i < #k & #k < #j & not (dg = dg2))"
+
+end
