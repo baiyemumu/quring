@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qam-node"
+version = "0.4.0+stage4"  # PEP 440 本地段：原 "0.4.0-stage4" 不是合法 PEP 440
+# 版本，pip wheel 直接报错（F250 复现构建实测发现，见 reproducible-build-evidence.md）。
+# 标签 "stage4" 保留在本地段里；运行期 __version__ 同步改为同一值。
+description = "Quring Python node and wallet (draft; whole chain not proven quantum-resistant)"
+requires-python = ">=3.12"
+dependencies = [
+    # liboqs-python 0.16.0.2 / liboqs 0.16.0.
+    # 注意：liboqs-python 是 liboqs C 库的 Python 绑定，pip 安装时须系统已装 liboqs
+    # 共享库（或随 wheel 附带）；见 README “依赖与 liboqs 获取方式”一节。
+    "liboqs-python==0.16.0.2",
+    # Stage 2 lane 1：Ethash 参考实现用原始 Keccak（Crypto.Hash.keccak）。
+    "pycryptodome==4.7.0",
+    # 简单测试网钱包（2026-12-11）：密钥文件 Argon2id 64MiB/3/1（设计值）。
+    # 放主依赖而非 optional：简单上线要求 pip install . 后钱包开箱可用。
+    "argon2-cffi==25.1.0",
+]
+
+[project.scripts]
+qam-node = "qam_node.__main__:main"
+qam-wallet = "qam_node.wallet.__main__:main"
+
+[project.optional-dependencies]
+# argon2-cffi 已移入主 dependencies（2026-12-11 简单测试网钱包开箱可用）；
+# wallet extra 保留为空以兼容已写下的安装命令 pip install .[wallet]。
+wallet = []
+
+[tool.setuptools.packages.find]
+include = ["qam_node*"]
+
+[tool.setuptools.package-data]
+# F250：wheel 须含已编译的 Ethash C 后端，否则装出的包缺 libqam_ethash.so。
+# （qam_tls_link 等 _tls_c/_ethash_c 下的 C 源码与无扩展名 helper 不进 wheel，
+# 须由各自 build.sh 从源码重建——见 reproducible-build-evidence.md §4。）
+"qam_node.consensus" = ["*.so"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
