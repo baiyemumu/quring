@@ -1,0 +1,477 @@
+{
+  "schema_version": 1,
+  "scenario": "S-B-rerun-G2",
+  "seed": 20261208,
+  "seed_offset": 11,
+  "trials": 1000,
+  "engine": {
+    "module": "qam_node.difficulty.monte_carlo.sa_ablation_sim",
+    "functions": [
+      "sim_g2_trial",
+      "lwma_tavg_p",
+      "lwma_step_p"
+    ],
+    "random_source": "paired 对照：每试验 i 各臂共用 Random(SEED + 11*1_000_000 + i)；S-A 前缀与 S-B 在同一试验内链式衔接（S-B 起点 = 该参数组下S-A 的 E[T] 拉回点快照）。"
+  },
+  "definitions": {
+    "sb_recovery": "S-B：自 S-A 拉回点起算力撤出（只剩创始人算力）后，E[T] 回到 [15, 60] 秒所需块数与墙钟时间（上限 300 块）",
+    "down_1.5_fail_rule": "恢复墙钟时间中位数比基线 3,747 秒恶化超 20%（即 > 4,496.9 秒）则该组下跌收紧判为不通过"
+  },
+  "baseline_reference_published": {
+    "source": "monte_carlo_results.json S-B（种子 20261208，偏移 0，1,000 次）",
+    "sb_wall_to_recovery_s_median": 3747.389779890973,
+    "sb_wall_to_recovery_s_p90": 6220.187757032703,
+    "sb_wall_to_recovery_s_max": 15619.63796337292,
+    "sb_blocks_to_recovery_median": 10.0,
+    "frac_wall_gt_24h": 0.0,
+    "note": "组间比较以本组基线臂（baseline_up2_down2_N60，paired 种子重跑）为准；已发表值作参考。"
+  },
+  "equivalence_check": {
+    "g1": {
+      "trials": 200,
+      "mismatched_trials": 0,
+      "first_mismatch": null,
+      "pass": true
+    },
+    "g2": {
+      "trials": 200,
+      "mismatched_trials": 0,
+      "first_mismatch": null,
+      "pass": true
+    }
+  },
+  "arms": {
+    "baseline_up2_down2_N60": {
+      "params": {
+        "lwma_window_n": 60,
+        "up_mult_difficulty_up_max": 2,
+        "down_mult_difficulty_down_max": 2,
+        "solve_time_clamp_s": [
+          1,
+          180
+        ]
+      },
+      "trials": 1000,
+      "sa_blocks_to_expected_in_range": {
+        "n": 1000,
+        "mean": 12.509,
+        "median": 12.0,
+        "sd": 4.033102899753489,
+        "min": 5.0,
+        "max": 29.0,
+        "p5": 7.0,
+        "p90": 18.0,
+        "p95": 20.0
+      },
+      "sb_blocks_to_recovery": {
+        "n": 1000,
+        "mean": 9.585,
+        "median": 9.0,
+        "sd": 1.0792474229758438,
+        "min": 8.0,
+        "max": 14.0,
+        "p5": 8.0,
+        "p90": 11.0,
+        "p95": 12.0
+      },
+      "sb_wall_to_recovery_s": {
+        "n": 1000,
+        "mean": 4175.450762081669,
+        "median": 3838.968786868838,
+        "sd": 1677.105118231106,
+        "min": 1367.7413779944213,
+        "max": 14719.27944704792,
+        "p5": 2078.8568468546,
+        "p90": 6377.789149511238,
+        "p95": 7158.19037330719
+      },
+      "sb_never_within_300_trials": 0,
+      "sb_frac_wall_gt_24h": 0.0,
+      "sb_frac_wall_gt_1h": 0.566
+    },
+    "up4_down2_N60": {
+      "params": {
+        "lwma_window_n": 60,
+        "up_mult_difficulty_up_max": 4,
+        "down_mult_difficulty_down_max": 2,
+        "solve_time_clamp_s": [
+          1,
+          180
+        ]
+      },
+      "trials": 1000,
+      "sa_blocks_to_expected_in_range": {
+        "n": 1000,
+        "mean": 12.509,
+        "median": 12.0,
+        "sd": 4.033102899753489,
+        "min": 5.0,
+        "max": 29.0,
+        "p5": 7.0,
+        "p90": 18.0,
+        "p95": 20.0
+      },
+      "sb_blocks_to_recovery": {
+        "n": 1000,
+        "mean": 9.585,
+        "median": 9.0,
+        "sd": 1.0792474229758438,
+        "min": 8.0,
+        "max": 14.0,
+        "p5": 8.0,
+        "p90": 11.0,
+        "p95": 12.0
+      },
+      "sb_wall_to_recovery_s": {
+        "n": 1000,
+        "mean": 4175.450762081669,
+        "median": 3838.968786868838,
+        "sd": 1677.105118231106,
+        "min": 1367.7413779944213,
+        "max": 14719.27944704792,
+        "p5": 2078.8568468546,
+        "p90": 6377.789149511238,
+        "p95": 7158.19037330719
+      },
+      "sb_never_within_300_trials": 0,
+      "sb_frac_wall_gt_24h": 0.0,
+      "sb_frac_wall_gt_1h": 0.566
+    },
+    "up8_down2_N60": {
+      "params": {
+        "lwma_window_n": 60,
+        "up_mult_difficulty_up_max": 8,
+        "down_mult_difficulty_down_max": 2,
+        "solve_time_clamp_s": [
+          1,
+          180
+        ]
+      },
+      "trials": 1000,
+      "sa_blocks_to_expected_in_range": {
+        "n": 1000,
+        "mean": 12.509,
+        "median": 12.0,
+        "sd": 4.033102899753489,
+        "min": 5.0,
+        "max": 29.0,
+        "p5": 7.0,
+        "p90": 18.0,
+        "p95": 20.0
+      },
+      "sb_blocks_to_recovery": {
+        "n": 1000,
+        "mean": 9.585,
+        "median": 9.0,
+        "sd": 1.0792474229758438,
+        "min": 8.0,
+        "max": 14.0,
+        "p5": 8.0,
+        "p90": 11.0,
+        "p95": 12.0
+      },
+      "sb_wall_to_recovery_s": {
+        "n": 1000,
+        "mean": 4175.450762081669,
+        "median": 3838.968786868838,
+        "sd": 1677.105118231106,
+        "min": 1367.7413779944213,
+        "max": 14719.27944704792,
+        "p5": 2078.8568468546,
+        "p90": 6377.789149511238,
+        "p95": 7158.19037330719
+      },
+      "sb_never_within_300_trials": 0,
+      "sb_frac_wall_gt_24h": 0.0,
+      "sb_frac_wall_gt_1h": 0.566
+    },
+    "up4_down1.5_N60": {
+      "params": {
+        "lwma_window_n": 60,
+        "up_mult_difficulty_up_max": 4,
+        "down_mult_difficulty_down_max": 1.5,
+        "solve_time_clamp_s": [
+          1,
+          180
+        ]
+      },
+      "trials": 1000,
+      "sa_blocks_to_expected_in_range": {
+        "n": 1000,
+        "mean": 12.509,
+        "median": 12.0,
+        "sd": 4.033102899753489,
+        "min": 5.0,
+        "max": 29.0,
+        "p5": 7.0,
+        "p90": 18.0,
+        "p95": 20.0
+      },
+      "sb_blocks_to_recovery": {
+        "n": 1000,
+        "mean": 10.259,
+        "median": 10.0,
+        "sd": 1.1932807716543496,
+        "min": 8.0,
+        "max": 17.0,
+        "p5": 9.0,
+        "p90": 12.0,
+        "p95": 12.0
+      },
+      "sb_wall_to_recovery_s": {
+        "n": 1000,
+        "mean": 4265.1149539167,
+        "median": 3925.159018254413,
+        "sd": 1719.2106802264443,
+        "min": 1368.7702733555543,
+        "max": 14941.447326902382,
+        "p5": 2102.7761606947993,
+        "p90": 6553.6939832739245,
+        "p95": 7423.9077771538505
+      },
+      "sb_never_within_300_trials": 0,
+      "sb_frac_wall_gt_24h": 0.0,
+      "sb_frac_wall_gt_1h": 0.594
+    },
+    "up8_down1.5_N60": {
+      "params": {
+        "lwma_window_n": 60,
+        "up_mult_difficulty_up_max": 8,
+        "down_mult_difficulty_down_max": 1.5,
+        "solve_time_clamp_s": [
+          1,
+          180
+        ]
+      },
+      "trials": 1000,
+      "sa_blocks_to_expected_in_range": {
+        "n": 1000,
+        "mean": 12.509,
+        "median": 12.0,
+        "sd": 4.033102899753489,
+        "min": 5.0,
+        "max": 29.0,
+        "p5": 7.0,
+        "p90": 18.0,
+        "p95": 20.0
+      },
+      "sb_blocks_to_recovery": {
+        "n": 1000,
+        "mean": 10.259,
+        "median": 10.0,
+        "sd": 1.1932807716543496,
+        "min": 8.0,
+        "max": 17.0,
+        "p5": 9.0,
+        "p90": 12.0,
+        "p95": 12.0
+      },
+      "sb_wall_to_recovery_s": {
+        "n": 1000,
+        "mean": 4265.1149539167,
+        "median": 3925.159018254413,
+        "sd": 1719.2106802264443,
+        "min": 1368.7702733555543,
+        "max": 14941.447326902382,
+        "p5": 2102.7761606947993,
+        "p90": 6553.6939832739245,
+        "p95": 7423.9077771538505
+      },
+      "sb_never_within_300_trials": 0,
+      "sb_frac_wall_gt_24h": 0.0,
+      "sb_frac_wall_gt_1h": 0.594
+    },
+    "up4_down2_N30": {
+      "params": {
+        "lwma_window_n": 30,
+        "up_mult_difficulty_up_max": 4,
+        "down_mult_difficulty_down_max": 2,
+        "solve_time_clamp_s": [
+          1,
+          180
+        ]
+      },
+      "trials": 1000,
+      "sa_blocks_to_expected_in_range": {
+        "n": 1000,
+        "mean": 8.831,
+        "median": 9.0,
+        "sd": 2.6514975014131164,
+        "min": 3.0,
+        "max": 19.0,
+        "p5": 5.0,
+        "p90": 12.0,
+        "p95": 14.0
+      },
+      "sb_blocks_to_recovery": {
+        "n": 1000,
+        "mean": 6.968,
+        "median": 7.0,
+        "sd": 0.8949726252796786,
+        "min": 5.0,
+        "max": 11.0,
+        "p5": 6.0,
+        "p90": 8.0,
+        "p95": 9.0
+      },
+      "sb_wall_to_recovery_s": {
+        "n": 1000,
+        "mean": 2987.7739633749284,
+        "median": 2745.684967432229,
+        "sd": 1349.8587814361597,
+        "min": 943.0157039440793,
+        "max": 10755.719921601383,
+        "p5": 1336.0859241217877,
+        "p90": 4750.311298168242,
+        "p95": 5565.916666943077
+      },
+      "sb_never_within_300_trials": 0,
+      "sb_frac_wall_gt_24h": 0.0,
+      "sb_frac_wall_gt_1h": 0.249
+    },
+    "up8_down2_N30": {
+      "params": {
+        "lwma_window_n": 30,
+        "up_mult_difficulty_up_max": 8,
+        "down_mult_difficulty_down_max": 2,
+        "solve_time_clamp_s": [
+          1,
+          180
+        ]
+      },
+      "trials": 1000,
+      "sa_blocks_to_expected_in_range": {
+        "n": 1000,
+        "mean": 8.831,
+        "median": 9.0,
+        "sd": 2.6514975014131164,
+        "min": 3.0,
+        "max": 19.0,
+        "p5": 5.0,
+        "p90": 12.0,
+        "p95": 14.0
+      },
+      "sb_blocks_to_recovery": {
+        "n": 1000,
+        "mean": 6.968,
+        "median": 7.0,
+        "sd": 0.8949726252796786,
+        "min": 5.0,
+        "max": 11.0,
+        "p5": 6.0,
+        "p90": 8.0,
+        "p95": 9.0
+      },
+      "sb_wall_to_recovery_s": {
+        "n": 1000,
+        "mean": 2987.7739633749284,
+        "median": 2745.684967432229,
+        "sd": 1349.8587814361597,
+        "min": 943.0157039440793,
+        "max": 10755.719921601383,
+        "p5": 1336.0859241217877,
+        "p90": 4750.311298168242,
+        "p95": 5565.916666943077
+      },
+      "sb_never_within_300_trials": 0,
+      "sb_frac_wall_gt_24h": 0.0,
+      "sb_frac_wall_gt_1h": 0.249
+    },
+    "up4_down1.5_N30": {
+      "params": {
+        "lwma_window_n": 30,
+        "up_mult_difficulty_up_max": 4,
+        "down_mult_difficulty_down_max": 1.5,
+        "solve_time_clamp_s": [
+          1,
+          180
+        ]
+      },
+      "trials": 1000,
+      "sa_blocks_to_expected_in_range": {
+        "n": 1000,
+        "mean": 8.83,
+        "median": 9.0,
+        "sd": 2.6478481829591365,
+        "min": 3.0,
+        "max": 18.0,
+        "p5": 5.0,
+        "p90": 12.0,
+        "p95": 14.0
+      },
+      "sb_blocks_to_recovery": {
+        "n": 1000,
+        "mean": 8.516,
+        "median": 8.0,
+        "sd": 1.0713281476746515,
+        "min": 6.0,
+        "max": 12.0,
+        "p5": 7.0,
+        "p90": 10.0,
+        "p95": 10.0
+      },
+      "sb_wall_to_recovery_s": {
+        "n": 1000,
+        "mean": 3264.933625526455,
+        "median": 3020.3647145881914,
+        "sd": 1451.1411213468602,
+        "min": 1012.6701443723612,
+        "max": 11450.678167410691,
+        "p5": 1471.8469544846441,
+        "p90": 5065.370463725524,
+        "p95": 6082.212065782769
+      },
+      "sb_never_within_300_trials": 0,
+      "sb_frac_wall_gt_24h": 0.0,
+      "sb_frac_wall_gt_1h": 0.324
+    },
+    "up8_down1.5_N30": {
+      "params": {
+        "lwma_window_n": 30,
+        "up_mult_difficulty_up_max": 8,
+        "down_mult_difficulty_down_max": 1.5,
+        "solve_time_clamp_s": [
+          1,
+          180
+        ]
+      },
+      "trials": 1000,
+      "sa_blocks_to_expected_in_range": {
+        "n": 1000,
+        "mean": 8.83,
+        "median": 9.0,
+        "sd": 2.6478481829591365,
+        "min": 3.0,
+        "max": 18.0,
+        "p5": 5.0,
+        "p90": 12.0,
+        "p95": 14.0
+      },
+      "sb_blocks_to_recovery": {
+        "n": 1000,
+        "mean": 8.516,
+        "median": 8.0,
+        "sd": 1.0713281476746515,
+        "min": 6.0,
+        "max": 12.0,
+        "p5": 7.0,
+        "p90": 10.0,
+        "p95": 10.0
+      },
+      "sb_wall_to_recovery_s": {
+        "n": 1000,
+        "mean": 3264.933625526455,
+        "median": 3020.3647145881914,
+        "sd": 1451.1411213468602,
+        "min": 1012.6701443723612,
+        "max": 11450.678167410691,
+        "p5": 1471.8469544846441,
+        "p90": 5065.370463725524,
+        "p95": 6082.212065782769
+      },
+      "sb_never_within_300_trials": 0,
+      "sb_frac_wall_gt_24h": 0.0,
+      "sb_frac_wall_gt_1h": 0.324
+    }
+  }
+}

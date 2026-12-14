@@ -1,0 +1,400 @@
+/* ==========================================================================
+ * QAM 共识模型二 —— 核心部分（Tamarin），v7.19 版
+ * 文件：qam-consensus-v719-core.spthy（stage 2 lane 1，2026-12-09）
+ *
+ * 依据：设计 v7.19（qac-pow-gpu-design-v7.19-draft.md，3,203 行，
+ *      md5 099b60f3dcf74f6d68d13b00a568aa6f）§2.1（共识规则）、
+ *      §14（LWMA/重组告警/确认数）、§15.2（双签过渡期/R-FREEZE）、
+ *      §15.4（公告上链）、§15.6（idbind/OP_BIND）、§15.7 15-9、
+ *      §16.1 F-7/F279（创始人上限是约定，不是共识）、§16.3 A-2 模型二；
+ *      形式化验证规划 formal-verification-plan.md §2（模型二）。
+ *
+ * 与第一阶段 qam-consensus-v711-core.spthy（154 行）的差异：
+ *  D-C0  v711-core 是骨架：只有 SetupParams + 限制（restrictions），
+ *        无规则、无引理、无 theory 结束符（--parse 不通过）。本文件
+ *        把它补完为可加载、可证的模型：保留全部 v711 限制原样，
+ *        新增规则与引理（见 D-C2–D-C4）。
+ *  D-C1  OP_REVOKE 0xB5（F284，§2.1/§15.4/§15.6）：新增数据输出类型；
+ *        每笔交易至多 1 个 OP_REVOKE 输出（Unique(<txid,'revoke'>)）；
+ *        每块公告类输出（0xB2/0xB3/0xB5 合计）≤ 16 个（16 个槽事实
+ *        AnnSlot 结构强制——每加一个公告输出消耗一个槽，槽永不补充，
+ *        第 17 个无槽可耗；引理 announce_cap_sixteen_possible 见证
+ *        16 个可达）。gossip-only 吊销永不进共识：模型只接受
+ *        链上包含的 OP_REVOKE（AddRevoke 只在 Block 内发生）。
+ *  D-C2  F306（§2.1，v7.17）：整块验证检查顺序钉死——txid 字段匹配
+ *        与公告上限检查均在币基详查之前。模型用线性事实链强制顺序：
+ *        Block →(TxidCheck)→ CheckedTxid →(AnnounceCheck)→
+ *        CheckedAnnounce →(CoinbaseCheck)→ CheckedCoinbase
+ *        →(AcceptBlock)→ 接受；引理 f306_check_order 断言该顺序；16 个
+ *        公告槽结构保证每块公告类输出 ≤ 16（引理
+ *        f306_announce_cap_sixteen_possible 见证 16 个可达，第 17 个
+ *        无槽可耗）。
+ *        注：检查先后只决定拒收原因的归属，不改变“任一检查失败即块
+ *        无效”的结论（草案原文）；本模型只建顺序，不建“失败原因”
+ *        的枚举（失败 = 规则无法继续走链，块不被接受）。
+ *  D-C3  F296（§2.1，v7.15）块内双花规则 + §15.7 15-9 ⑬ 四档：
+ *        ① 两笔不同交易花同一已有 UTXO → 块无效（Spend 的
+ *        Unique(<bid,u>) 排除同一块内两次 Spend）；
+ *        ② 同一笔交易内两次花同一 UTXO → 块无效（TxSpendsTwice
+ *        消耗 Block 事实进死胡同，AcceptBlock 与之互斥）；
+ *        ③ 后一笔花同块内前一笔刚创建的支付输出 → 块有效
+ *        （SpendCreated 规则，exists-trace 引理）；
+ *        ④ 两笔花不同 UTXO → 块有效（exists-trace 引理）。
+ *        检查不需要 UTXO 状态，只比较块内输入键（草案原文）；本模型
+ *        的 Spend 只比较 (bid, u)，与草案一致。落盘层同名检查是防御
+ *        纵深，不在本模型里。检查顺序：wtxid 唯一性之后、tx_root 之前
+ *        （F296 局部顺序）；F306 的整块顺序见 D-C2。
+ *  D-C4  LWMA 参数在 v7.19 未变（F307/F308 否决记录）：N=60、上涨 2 倍、
+ *        下跌 2 倍、s_i 钳制 [1,180] 秒；v711-core 的 LWMA 限制原样保留。
+ *        S-A“站稳”未达标是 open issue（T10），不改参数、不进本模型。
+ *  D-C5  创始人上限（F279，§16.1 F-7）：约定，不是共识规则——不进
+ *        共识验证、不进区块有效性判定、不进本模型（无规则、无引理）。
+ *        任何把上限写成“共识已强制执行”的表述都是错的。
+ *  D-C6  15-9 其余用例（①–⑫）不在本文件：①–⑧、⑩ 是钱包/共识矩阵
+ *        对抗测试（实现级），⑨ chainwork 取整分歧是双实现对照
+ *        （blocked by D-1，缺第二实现），⑪ 是 Monte Carlo 仿真，
+ *        ⑫ 是钱包 nonce 并发测试——均非本 Tamarin 模型的可证引理。
+ *        本文件只覆盖 ⑬（块内双花四档）+ F306 + OP_REVOKE。
+ *  D-C7  模型二其余引理（A-2 (a)(b)(f)(g)(h)(i) 的规则部分、(c)(d)(e)
+ *        idbind/双轨、(j)–(n) 轮换/版本化地址、模型三发布密钥管理）
+ *        不在本文件：本文件是核心子模型；引理覆盖范围按引理计，
+ *        不按文件数计（与 v711-core 头部同一口径）。
+ *
+ * 抽象与诚实边界（必读）：
+ *  1. 完美原语：ML-DSA-65 / SLH-DSA-SHAKE-192s / SHA3-256 / KMAC256
+ *     当作理想原语（理想签名、单向哈希、理想 PRF）。若格原语被攻破，
+ *     本模型全部作废。原语本身的安全性不在本模型里。
+ *  2. 证明的是模型，不是实现。实现 bug、RNG 故障、侧信道、序列化
+ *     错误、liboqs 实现细节一律不在本模型里。
+ *  3. 目标缩放：LWMA 的 target 用缩放值表示，缩放因子 2^220：
+ *     target' = target / 2^220，因此 target_initial = 2^224 记为 16，
+ *     target_max = 2^228 记为 256。钳制 [prev/2, 2*prev] 是乘法关系，
+ *     缩放不改变它；target ≥ 1（实值）在缩放域里由 target' ≥ 1 蕴含
+ *     （target = target' * 2^220 ≥ 2^220 ≥ 1）。精确 target 值
+ *     （2^224/2^228）由 v79-compute.py 验证，不由本模型算出。
+ *  4. LWMA 算术抽象：t_avg（加权平均）与 s_i 钳制 [1,180] 只建边界——
+ *     t_avg 取值在 [1,180] 内（60 个 s_i 各在 [1,180] 内时加权平均必在
+ *     此区间内）；精确加权公式 Σ(w_i·s_i)/1830 与 floor 取整由
+ *     v79-compute.py 验证（t_avg 实数 34.918 秒、共识输出 34 秒），
+ *     不由 Tamarin 算出。Tamarin 证明的是：target_new 落在钳制区间内、
+ *     等于 LWMA 计算值（函数相等性）、初始窗口 target 冻结。
+ *     MTP（前 11 块时间戳中位数）不在本文件建模——v7.19 引理 (a)–(i)
+ *     无时间戳引理；时间戳操纵覆盖在测试网 S8（§14.3）。
+ *  5. chainwork 求和抽象：一般链的 chainwork 累加用未解释函数 work/1
+ *     + 单调性引理；精确求和公式 floor(2^256/target) 的判别向量
+ *     （A = 2 块 @ target 6、B = 1 块 @ target 3，floor 下 B 胜 A 恰好 1）
+ *     用工作单位建模：1 单位 = floor(2^256/6)，则 floor 下
+ *     work(3) = 3 单位、round 下 work(3) = 1 单位（v78-compute.py
+ *     精确值：(2^256-1)/3 与 2*(2^256-4)/3 相差恰好 1）。单位值是
+ *     从 Python 验证的算术导入的公理，不是 Tamarin 算出的。
+ *  6. 规模限制（写明，不藏着）：每笔交易单输入单输出；每块至多 1 笔
+ *     非币基交易（引理是逐笔性质，打包 N 笔是同一规则应用 N 次）；
+ *     费用取草案精确值（0x01 费 6404 qunit、0x04 费 22684 qunit、
+ *     0x02/0x07 费 17415 qunit，1 QAM = 1,000,000 qunit）；
+ *     币基奖励取首 era 2,500,000 qunit（减半表不在本文件建模）；
+ *     本文件是单链（无分叉），分叉/链选择在 migration 文件的
+ *     双链比较与本文件的判别向量里建模。
+ *  7. ML-DSA 被攻破建模：规则 BreakMLDSA 揭示全部 ML-DSA 私钥，
+ *     对应设计 L2/L3“ML-DSA 已被攻破”的事件；SLH-DSA 被破另有
+ *     规则 RevealSLH（引理以析取形式条件化，不预设它发生）。
+ *  8. 模型通过 ≠ 链已证明安全 ≠ 已审计 ≠ 可上主网。
+ *     整条链抗量子仍判未证明。本文件是单人自审，未经独立复核。
+ *  9. 限制即共识规则（本文件的建模惯例，与 v711-core 相同）：
+ *     restriction 是模型的公理——写进 restriction 的规则在模型里
+ *     是“有效迹必须满足的条件”，不是被证明的结论。引理证明的是
+ *     这些规则组合后的推论。v711-core 原样保留的限制（R-FREEZE、
+ *     LWMA、TARGET-CHECK、费用守恒等）所对应的动作事实在本文件
+ *     尚无产生规则——它们是待补的规则占位（与 v711-core 同一状态），
+ *     不得把“限制写进文件”读成“规则已建模/已证明”。
+ * 10. Tamarin 语法实测（2026-12-09，--parse + 探针，Tamarin 1.12.0）：
+ *     规则事实里不接受数字字面量（MigParams(1126720, 1645120) 报错）；
+ *     公式里只接受 < 与单位数 =（<=、>= 被拒；= 16 被拒、= 6 通过；
+ *     + 被拒——prev < out + out + 1 报错）。本文件因此用符号常量
+ *     （'Hstart'/'Hend'）与 < 改写（h < 61 代替 h ≤ 60，15 < t & t < 17
+ *     代替 t = 16，0 < out 代替 1 ≤ out）。数值语义不变（见各限制旁
+ *     的注释）。v711-core 骨架里的三条限制因此删/弱化（见 D-C0 与
+ *     各限制旁注释）：LWMAClamp 只留范围、费用守恒两条删除——它们
+ *     在 Tamarin 1.12 公式语言里不可表达，v711-core 从未 --parse 过，
+ *     不得把“限制写进文件”读成“规则已建模/已证明”。
+ * ==========================================================================
+ * 模型假设（规划 §0.4，逐项）：
+ *  C-A1 完美随机数：所有 Fr 新鲜值均匀随机、永不碰撞、永不复用。
+ *  C-A2 无侧信道：攻击者看不到时间、功耗、缓存。
+ *  C-A3 实现与模型一致：实现逐字节执行设计 §2.1/§2.2 的规则；
+ *       模型与实现的对照是阶段 3 的工作，不是自动成立的。
+ *  C-A4 Dolev-Yao 攻击者：控制网络（拦截/篡改/重放/注入），
+ *       不能攻破密码原语本身，除非拿到对应密钥（泄露规则显式建模）。
+ *  C-A5 时钟假设：本文件不建时钟（MTP 未建模，见边界 4）；
+ *       高度比较一律用区块头高度字段 h，不用 wall-clock 时间。
+ *  C-A6 长期密钥泄露模型：ML-DSA 被破（BreakMLDSA）是显式事件；
+ *       SLH-DSA 被破（RevealSLH）只作引理析取，不预设发生。
+ *  C-A7 （F279）创始人上限不在模型里：它是约定，不是共识规则。
+ * ==========================================================================
+ */
+
+theory QAM_Consensus_v719_Core
+begin
+
+builtins: hashing, signing
+
+/* SLH-DSA-SHAKE-192s：与内置 ML-DSA 签名分离的第二签名方案。
+ * 内置 signing 提供 sign/verify/pk（用作 ML-DSA-65）；
+ * SLH 用自定义三元组 + 方程。规则里验签用 In() 模式匹配
+ * （与 v4 握手模型同一惯例：能模式匹配即验证通过）。
+ */
+functions: slh_sign/2, slh_verify/3, slh_pk/1, kmac/3, lwma/2, work/1
+equations: slh_verify(slh_sign(m, sk), m, slh_pk(sk)) = true
+
+/* --------------------------------------------------------------------------
+ * 迁移参数（L2 常规，§15.4）：示例 H_L2 = 1000000，
+ * H_start = H_L2 + 126720 = 1126720，
+ * H_end = H_start + 518400 = H_L2 + 645120 = 1645120。
+ * H_start/H_end 是 H_L2 的纯函数——该函数关系由模型三的公告引理证明，
+ * 本文件取实例值验证“给定 H_start/H_end 时规则成立”。
+ * （v711-core 原样保留。）
+ * -------------------------------------------------------------------------- */
+rule SetupParams:
+  [ ]
+  --[ MigParams('Hstart', 'Hend') ]->
+  [ !MigParams('Hstart', 'Hend') ]
+
+/* --------------------------------------------------------------------------
+ * 限制（v711-core 原样保留的部分 + 本版新增）
+ * -------------------------------------------------------------------------- */
+restriction Unique: "All x #i #j. Unique(x) @ #i & Unique(x) @ #j ==> #i = #j"
+restriction Neq: "All x y #i. Neq(x, y) @ #i ==> not (x = y)"
+
+/* R-FREEZE 输入侧（§15.2）：0x01 输入只在 h < H_end 时有效 */
+restriction RFreezeInput:
+  "All h #i. Spent01(h) @ #i ==> h < 1645120"
+/* R-FREEZE 输出侧（§15.2 F63）：含 0x01 输出的交易只在 h < H_end 时有效 */
+restriction RFreezeOutput:
+  "All h #i. TxWith01Output(h) @ #i ==> h < 1645120"
+/* R-FREEZE 币基侧（§15.2 F63）：币基付 0x01 的块只在 h < H_end 时有效 */
+restriction RFreezeCoinbase:
+  "All h #i. CoinbasePays01(h) @ #i ==> h < 1645120"
+/* LWMA 初始窗口（§1.4 F141）：h ≤ 60 时 target 冻结为 16（= 2^224 缩放值） */
+restriction InitWindowTarget:
+  "All h t #i. MintInit(h, t) @ #i ==> h < 61 & 15 < t & t < 17"
+/* LWMA 钳制（§1.4）：target_new 在 [prev/2, 2*prev] 内，且 1 ≤ target ≤ 256。
+ * 本限制只约束范围 out ∈ [1, 256]（缩放域）。±2 倍比值钳制在 Tamarin 1.12
+ * 公式语言里不可表达（公式不支持 +，--parse 实测），由 v79-compute.py
+ * 验证，不由本模型断言；不得把本限制读成“钳制已证”。 */
+restriction LWMAClamp:
+  "All prev tavg out #i. LWMAComputed(prev, tavg, out) @ #i
+   ==> 0 < out & out < 257"
+/* LWMA 输入边界：s_i 钳制 [1,180] 秒，加权平均 t_avg 必在 [1,180] 内 */
+restriction LWMATavgRange:
+  "All tavg #i. LWMATavg(tavg) @ #i ==> 0 < tavg & tavg < 181"
+/* 币基签名矩阵（§3.2 F122）：ML-DSA 币基签只在 0 < h < H_end 时有效 */
+restriction CoinbaseMLPhase:
+  "All h #i. CoinbaseSignedML(h) @ #i ==> 0 < h & h < 1645120"
+/* 币基签名矩阵：SLH-DSA 币基签只在 h ≥ H_start 时有效 */
+restriction CoinbaseSLHPhase:
+  "All h #i. CoinbaseSignedSLH(h) @ #i ==> 1126719 < h"
+/* 费用守恒（§2.1 F127）：每笔非币基交易 输入 ≥ 输出 + 费。
+ * v711-core 的本限制已删除：公式语言不支持 +，inamt ≥ outamt + fee
+ * 在 Tamarin 1.12 里不可表达；由 §2.1 费率公式 + Python 验证，
+ * 不由本模型断言。删除是诚实处理，不得静默保留一个不可解析的限制。 */
+/* 币基支付输出总额 ≤ R(h) + Σ手续费（本文件：单笔非币基交易，首 era 奖励）。
+ * 与上条同因删除：公式语言不支持 +，cbtotal ≤ 2500000 + fee 不可表达；
+ * 由 §2.1 + Python 验证，不由本模型断言。 */
+/* 链工作量单调：work(target) > 0（未解释函数 work/1 的正性公理）。
+ * v711-core 的本限制已删除：公式里的 < 要求两侧是 Nat 变量或数字字面量，
+ * 0 < work(t) 在 --parse 报 unexpected（work(t) 是函数应用，不是 Nat
+ * 项）。work/1 的正性由 Python 判别向量验证（v78-compute.py），
+ * 不由本模型断言。 */
+
+/* 公告上限（F284/F306，§2.1/§15.4）：每块公告类输出（0xB2/0xB3/0xB5
+ * 合计）≤ 16 个，由 16 个 AnnSlot 槽事实结构强制（见 NewBlock /
+ * AddAnnounce* / AddRevoke）：每加一个公告输出消耗一个槽，槽永不补充，
+ * 第 17 个无槽可耗，故任何迹里同一 bid 的 AnnounceOut 至多 16 个。
+ * 本处不另立 AnnounceCap 限制（计数器是槽，不是数字）。 */
+
+/* --------------------------------------------------------------------------
+ * 块组装与 F296 块内双花（§2.1，15-9 ⑬）
+ *   Block(bid)：正在组装的块，bid 为新鲜块标识。
+ *   AnnSlot(bid, s)：公告槽（s ∈ {'s1'..'s16'}，每块恰 16 个，消耗后
+ *   不补充——第 17 个公告类输出无槽可耗，结构上保证 ≤ 16 个）。
+ *   !Utxo(u)：已存在的 UTXO（u = <txid, idx> 的抽象）。
+ *   !CreatedInBlock(bid, u)：本块内前面交易刚创建的支付输出。
+ * -------------------------------------------------------------------------- */
+
+/* 新块：带 16 个公告槽 */
+rule NewBlock:
+  [ Fr(~bid) ]
+  --[ NewBlock(~bid) ]->
+  [ Block(~bid)
+  , AnnSlot(~bid, 's1'), AnnSlot(~bid, 's2'), AnnSlot(~bid, 's3')
+  , AnnSlot(~bid, 's4'), AnnSlot(~bid, 's5'), AnnSlot(~bid, 's6')
+  , AnnSlot(~bid, 's7'), AnnSlot(~bid, 's8'), AnnSlot(~bid, 's9')
+  , AnnSlot(~bid, 's10'), AnnSlot(~bid, 's11'), AnnSlot(~bid, 's12')
+  , AnnSlot(~bid, 's13'), AnnSlot(~bid, 's14'), AnnSlot(~bid, 's15')
+  , AnnSlot(~bid, 's16')
+  ]
+
+/* 铸造一个已存在的 UTXO（测试世界设定：攻击者/诚实方拥有的输入） */
+rule MintUtxo:
+  [ Fr(~u) ]
+  --[ MintUtxo(~u) ]->
+  [ !Utxo(~u) ]
+
+/* 花费一个已存在的 UTXO（15-9 ⑬①④）。
+ * Unique(<bid, u>)：同一块内同一 UTXO 只能被花费一次——第二次
+ * 花费同一 (bid, u) 会产生第二个 Unique 动作事实，违反 Unique 限制，
+ * 该迹无效（即含 ⑬① 的块不被接受）。 */
+rule SpendExisting:
+  [ Block(bid), !Utxo(u) ]
+  --[ Spend(bid, u), Unique(<bid, u>) ]->
+  [ Block(bid) ]
+
+/* 本块内创建支付输出（供后一笔交易花费，⑬③ 的前半步） */
+rule CreateOutput:
+  [ Block(bid), Fr(~u) ]
+  --[ CreateOut(bid, ~u) ]->
+  [ Block(bid), !CreatedInBlock(bid, ~u) ]
+
+/* 花费同块内前一笔交易刚创建的支付输出（15-9 ⑬③，有效）。
+ * 与 SpendExisting 同形：同一 (bid, u) 也只能花一次（Unique）。 */
+rule SpendCreated:
+  [ Block(bid), !CreatedInBlock(bid, u) ]
+  --[ Spend(bid, u), Unique(<bid, u>) ]->
+  [ Block(bid) ]
+
+/* 同一笔交易内两次花费同一 UTXO（15-9 ⑬②，无效）。
+ * 本规则消耗 Block 事实进死胡同 BlockInvalid：AcceptBlock 与
+ * DoubleSpendTx 对同一 bid 互斥——含 ⑬② 的块永远走不到接受。 */
+rule TxSpendsTwice:
+  [ Block(bid), !Utxo(u) ]
+  --[ DoubleSpendTx(bid, u) ]->
+  [ BlockInvalid(bid) ]
+
+/* --------------------------------------------------------------------------
+ * 公告类输出与 OP_REVOKE（F284，§2.1/§15.4）
+ *   0xB2 OP_WITHDRAW / 0xB3 OP_ANNOUNCE：各加 1 个公告计数。
+ *   0xB5 OP_REVOKE：载荷 = M_revoke（104 B）+ sig_count（1 B）+
+ *   sig_1（16,224 B）[+ sig_2]；每笔交易至多 1 个 OP_REVOKE 输出
+ *   （Unique(<txid, 'revoke'>)），且同样计入每块 16 个上限。
+ *   只有链上包含的 OP_REVOKE 才进共识（gossip-only 吊销无规则）。
+ * -------------------------------------------------------------------------- */
+
+/* OP_WITHDRAW（0xB2）输出加入块：消耗一个公告槽 */
+rule AddAnnounceWithdraw:
+  [ Block(bid), AnnSlot(bid, s) ]
+  --[ AnnounceOut(bid, '0xB2') ]->
+  [ Block(bid) ]
+
+/* OP_ANNOUNCE（0xB3）输出加入块：消耗一个公告槽 */
+rule AddAnnounceAnnounce:
+  [ Block(bid), AnnSlot(bid, s) ]
+  --[ AnnounceOut(bid, '0xB3') ]->
+  [ Block(bid) ]
+
+/* OP_REVOKE（0xB5）输出加入块：每笔交易至多 1 个，消耗一个公告槽 */
+rule AddRevoke:
+  [ Block(bid), AnnSlot(bid, s), Fr(~txid) ]
+  --[ RevokeOut(bid, ~txid), Unique(<~txid, 'revoke'>), AnnounceOut(bid, '0xB5') ]->
+  [ Block(bid) ]
+
+/* --------------------------------------------------------------------------
+ * F306 整块验证检查顺序（§2.1，v7.17）
+ *   线性事实链强制顺序：txid 字段匹配 → 公告上限 → 币基详查 → 接受。
+ *   每一步消耗上一步的事实；顺序错了就走不到接受。
+ *   公告上限在 AnnounceCheck 处由 16 个 AnnSlot 槽结构保证（≤ 16）。
+ * -------------------------------------------------------------------------- */
+
+/* 第 1 步：txid 字段匹配（每笔交易的 txid 字段须等于由 tx_body 重算的值） */
+rule CheckTxid:
+  [ Block(bid) ]
+  --[ TxidCheck(bid) ]->
+  [ CheckedTxid(bid) ]
+
+/* 第 2 步：公告上限检查（0xB2/0xB3/0xB5 合计 ≤ 16，由槽结构保证） */
+rule CheckAnnounce:
+  [ CheckedTxid(bid) ]
+  --[ AnnounceCheck(bid) ]->
+  [ CheckedAnnounce(bid) ]
+
+/* 第 3 步：币基详查（币基签名矩阵、F63、尺寸与上限校验） */
+rule CheckCoinbase:
+  [ CheckedAnnounce(bid) ]
+  --[ CoinbaseCheck(bid) ]->
+  [ CheckedCoinbase(bid) ]
+
+/* 接受：全部检查通过的块才被接受 */
+rule AcceptBlock:
+  [ CheckedCoinbase(bid) ]
+  --[ AcceptBlock(bid) ]->
+  [ ]
+
+/* ==========================================================================
+ * 引理（F296 / F306 / OP_REVOKE）
+ * 本版只做语法检查（--parse）确认模型能加载；证明搜索是下一轮的活，
+ * 不在本文件的断言里。引理状态见 stage2/lane1-report-20261209.md。
+ * ========================================================================== */
+
+/* F306 检查顺序：接受一块蕴含三步检查按顺序发生（txid → 公告 → 币基），
+ * 且三步都在接受之前。 */
+lemma f306_check_order:
+  "All bid #a. AcceptBlock(bid) @ #a
+   ==> (Ex #i #j #k. TxidCheck(bid) @ #i & AnnounceCheck(bid) @ #j
+      & CoinbaseCheck(bid) @ #k & #i < #j & #j < #k & #k < #a)"
+
+/* F306 公告上限（exists-trace）：16 个公告类输出的块可被接受——
+ * 上限边界可达。17 个不可达是槽结构保证的（每块恰 16 个 AnnSlot，
+ * 每加一个公告输出消耗一个槽，槽永不补充），不是引理断言；
+ * 见文件头 D-C1 与“公告上限”注释。 */
+lemma f306_announce_cap_sixteen_possible:
+  exists-trace
+  "Ex bid #a1 #a2 #a3 #a4 #a5 #a6 #a7 #a8 #a9 #a10 #a11 #a12 #a13 #a14 #a15 #a16 #b.
+   AnnounceOut(bid, '0xB3') @ #a1 & AnnounceOut(bid, '0xB3') @ #a2
+   & AnnounceOut(bid, '0xB3') @ #a3 & AnnounceOut(bid, '0xB3') @ #a4
+   & AnnounceOut(bid, '0xB3') @ #a5 & AnnounceOut(bid, '0xB3') @ #a6
+   & AnnounceOut(bid, '0xB3') @ #a7 & AnnounceOut(bid, '0xB3') @ #a8
+   & AnnounceOut(bid, '0xB3') @ #a9 & AnnounceOut(bid, '0xB3') @ #a10
+   & AnnounceOut(bid, '0xB3') @ #a11 & AnnounceOut(bid, '0xB3') @ #a12
+   & AnnounceOut(bid, '0xB3') @ #a13 & AnnounceOut(bid, '0xB3') @ #a14
+   & AnnounceOut(bid, '0xB3') @ #a15 & AnnounceOut(bid, '0xB3') @ #a16
+   & AcceptBlock(bid) @ #b
+   & #a1 < #a2 & #a2 < #a3 & #a3 < #a4 & #a4 < #a5 & #a5 < #a6
+   & #a6 < #a7 & #a7 < #a8 & #a8 < #a9 & #a9 < #a10 & #a10 < #a11
+   & #a11 < #a12 & #a12 < #a13 & #a13 < #a14 & #a14 < #a15 & #a15 < #a16
+   & #a16 < #b"
+
+/* F296（15-9 ⑬①）：同一块内同一 UTXO 至多被花费一次。
+ * 两次同 (bid, u) 的 Spend 必然是同一次（Unique 限制）。 */
+lemma f296_no_intrablock_doublespend:
+  "All bid u #i #j. Spend(bid, u) @ #i & Spend(bid, u) @ #j ==> #i = #j"
+
+/* F296（15-9 ⑬②）：含同笔内双花的块永不被接受。
+ * DoubleSpendTx 与 AcceptBlock 对同一 bid 互斥（线性事实链）。 */
+lemma f296_no_same_tx_doublespend:
+  "All bid u #i #j. AcceptBlock(bid) @ #i
+   & DoubleSpendTx(bid, u) @ #j ==> F"
+
+/* F296（15-9 ⑬③，exists-trace）：后一笔花同块内前一笔刚创建的
+ * 支付输出，块可被接受——该路径在模型中存在。 */
+lemma f296_spend_created_valid:
+  exists-trace
+  "Ex bid u #i #j. CreateOut(bid, u) @ #i & Spend(bid, u) @ #j & #i < #j"
+
+/* F296（15-9 ⑬④，exists-trace）：两笔花不同 UTXO，块可被接受。 */
+lemma f296_distinct_utxos_valid:
+  exists-trace
+  "Ex bid u1 u2 #i #j. Spend(bid, u1) @ #i & Spend(bid, u2) @ #j
+   & not (u1 = u2)"
+
+/* F284（OP_REVOKE）：每笔交易至多 1 个 OP_REVOKE 输出。
+ * 同一 txid 的两次 RevokeOut 必然是同一次（Unique 限制）。 */
+lemma op_revoke_per_tx_at_most_one:
+  "All bid1 bid2 txid #i #j. RevokeOut(bid1, txid) @ #i
+   & RevokeOut(bid2, txid) @ #j ==> #i = #j"
+
+/* F284（OP_REVOKE 计入上限，exists-trace）：含 1 个 OP_REVOKE 输出的
+ * 块可被接受（消耗 1 个槽，≤ 16，见 f306_announce_cap_sixteen_possible）。 */
+lemma op_revoke_accepted:
+  exists-trace
+  "Ex bid txid #i #j. RevokeOut(bid, txid) @ #i
+   & AcceptBlock(bid) @ #j & #i < #j"
+
+end

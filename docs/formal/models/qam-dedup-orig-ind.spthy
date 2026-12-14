@@ -1,0 +1,157 @@
+/* ==========================================================================
+ * QAM NODEID 去重子模型（Tamarin）— H6 分解专用（stage 2 lane 1，2026-12-09）
+ * 文件：qam-dedup-v719.spthy
+ * 修订（2026-12-09）：D6（dedup_resign_digest_differs）因与草案 §2.2 第 7 条诚实边界（L997）矛盾而删除，见分析报告 stage2-d5d6-analysis-20261209.md。
+ *
+ * 依据：设计 v7.19（qac-pow-gpu-design-v7.19-draft.md，3,203 行，
+ *      md5 099b60f3dcf74f6d68d13b00a568aa6f）§2.2 第 7 条（NODEID 去重）
+ *      与形式化验证规划 formal-verification-plan.md §1.3 H6。
+ *
+ * 为什么要这个子模型（H6 分解）：
+ *  完整模型 qam-handshake-v4.spthy 上的 H6（nodeid_dedup_single_slot）
+ *  与 H6 边界在 64 GiB 帽内完整搜索不可证：默认启发式下搜索膨胀到
+ *  100.3 / 103.6 GB 真实 RSS，被内核 OOM-killer 杀掉（stage1.5 报告
+ *  §6，两轮 journalctl 实证；100 GB ulimit 假说已证伪）。膨胀来自
+ *  完整握手（KEM/DH/签名/双向 transcript）与去重规则的组合状态空间，
+ *  不是去重逻辑本身复杂。本文件把去重逻辑从握手里剥出来单独建模：
+ *  会话只是一个抽象标识 sid（Fr 新鲜），NODEID 消息只保留去重语义
+ *  （msg = <'nodeid', sid, m, rnd>，摘要 dg = h(msg)）。
+ *  规则与 v4 的 RecvNodeidFirst/RecvNodeidLater/RecvNodeidDup 逐条对应，
+ *  只是会话键从 trC 换成 sid、去掉了握手规则。
+ *
+ * 诚实边界（必读）：
+ *  1. 本文件证明的是去重子模型里的引理，不是完整模型上的 H6。
+ *     子模型通过 ≠ H6 已证。H6 本身仍判未验证，除非完整模型上的
+ *     搜索在帽内通过（单轮启发式 c 尝试见 lane1 报告）。
+ *  2. 模型把 SHA3-256 当作完美原语（单向哈希 h）；摘要不等即消息不等
+ *     （h 是自由函数符号，无碰撞）。若哈希被攻破，本模型全部作废。
+ *  3. 证明的是模型，不是实现。实现 bug、RNG 故障、侧信道一律不在内。
+ *  4. 模型通过 ≠ 链已证明安全 ≠ 已审计 ≠ 可上主网。整条链抗量子仍判未证明。
+ *  5. 本文件是单人自审，未经独立复核。
+ *  6. 摘要 dg = h(<'nodeid', sid, m, rnd>)：m 是 NODEID 内容（同一 M
+ *     重签时 m 不变、rnd 变 → 摘要变，对应设计“重签同一 M 接受一次”）；
+ *     rnd 是 hedged 签名随机性的抽象（Fr 新鲜）。
+ *  7. 单槽语义：每会话一条去重记录 Dedup(sid, dg)（线性事实），接受即
+ *     覆盖；命中（摘要与记录相同）直接拒收、不再验签；未命中走全部
+ *     检查（本子模型里“全部检查”抽象为：消息格式与会话绑定正确即通过，
+ *     验签本身不在子模型里——验签由 H4/H5 在完整模型上覆盖）。
+ * ==========================================================================
+ * 模型假设：
+ *  D-A1 完美随机数：所有 Fr 新鲜值均匀随机、永不碰撞、永不复用。
+ *  D-A2 无侧信道；D-A3 Dolev-Yao 攻击者（控制网络，可重放/篡改/注入，
+ *       不能攻破哈希本身）；D-A4 会话 sid 是抽象标识，不是协议字段。
+ * ==========================================================================
+ */
+
+theory QAM_Dedup_v719
+begin
+
+builtins: hashing
+
+/* 限制：每方只注册一个长期密钥；去重比较的不等式（与 v4 同款） */
+restriction Unique: "All x #i #j. Unique(x) @ #i & Unique(x) @ #j ==> #i = #j"
+restriction Neq: "All x y #i. Neq(x, y) @ #i ==> not (x = y)"
+
+/* --------------------------------------------------------------------------
+ * 新会话：抽象会话 sid + 空去重记录 'none'
+ * -------------------------------------------------------------------------- */
+rule NewSession:
+  [ Fr(~sid) ]
+  --[ ]->
+  [ St_Sess(~sid), Dedup(~sid, 'none') ]
+
+/* --------------------------------------------------------------------------
+ * M_nodeid 发送（任一会话方都可发；m 为 NODEID 内容，rnd 为 hedged 随机性）
+ *   msg = <'nodeid', sid, m, rnd>
+ *   dg  = h(msg)（去重摘要的抽象）
+ * -------------------------------------------------------------------------- */
+rule SendNodeid:
+  [ St_Sess(sid), Fr(~m), Fr(~rnd) ]
+  --[ SendNodeid(sid, ~m, h(<'nodeid', sid, ~m, ~rnd>)) ]->
+  [ St_Sess(sid), Out(<'nodeid', sid, ~m, ~rnd>) ]
+
+/* --------------------------------------------------------------------------
+ * M_nodeid 接收（首次：去重记录为空 'none'）——对应 v4 RecvNodeidFirst
+ * -------------------------------------------------------------------------- */
+rule RecvNodeidFirst:
+  [ St_Sess(sid), Dedup(sid, 'none')
+  , In(<'nodeid', sid, m, rnd>)
+  ]
+  --[ AcceptNodeid(sid, m, h(<'nodeid', sid, m, rnd>)) ]->
+  [ St_Sess(sid), Dedup(sid, h(<'nodeid', sid, m, rnd>)) ]
+
+/* --------------------------------------------------------------------------
+ * M_nodeid 接收（后续：已有去重记录，且新摘要与记录不同）
+ * ——对应 v4 RecvNodeidLater；Neq 限制保证逐字节相同的重投不走本规则
+ * -------------------------------------------------------------------------- */
+rule RecvNodeidLater:
+  [ St_Sess(sid), Dedup(sid, d)
+  , In(<'nodeid', sid, m, rnd>)
+  ]
+  --[ Neq(d, h(<'nodeid', sid, m, rnd>))
+     , AcceptNodeid(sid, m, h(<'nodeid', sid, m, rnd>)) ]->
+  [ St_Sess(sid), Dedup(sid, h(<'nodeid', sid, m, rnd>)) ]
+
+/* --------------------------------------------------------------------------
+ * M_nodeid 接收（逐字节重投：摘要与记录相同，直接拒收，不再验签）
+ * ——对应 v4 RecvNodeidDup；拒收后记录不变
+ * -------------------------------------------------------------------------- */
+rule RecvNodeidDup:
+  [ St_Sess(sid), Dedup(sid, h(<'nodeid', sid, m, rnd>))
+  , In(<'nodeid', sid, m, rnd>)
+  ]
+  --[ RejectNodeid(sid, m, h(<'nodeid', sid, m, rnd>)) ]->
+  [ St_Sess(sid), Dedup(sid, h(<'nodeid', sid, m, rnd>)) ]
+
+/* ==========================================================================
+ * H6 分解引理（D1–D6）
+ * 每个引理都是 H6（同会话重复 NODEID 单槽去重）的一个小分量；逐个证明，
+ * 不把子模型结论写成完整 H6。搜索条件：单进程、60 分钟时限、包装器
+ * （64 GiB 硬帽）、启发式优先 c；证不出的一律记未验证。
+ * ========================================================================== */
+
+/* D1 单槽状态转移（去重命中拒收）：每一次拒收之前，必然有一次同摘要的
+ * 接受（拒收的摘要就是槽里记的那条）。 */
+lemma dedup_hit_rejected [use_induction]:
+  "All sid m dg #i. RejectNodeid(sid, m, dg) @ #i
+   ==> (Ex #j. AcceptNodeid(sid, m, dg) @ #j & #j < #i)"
+
+/* D2 拒收的摘要就是最近一次接受的摘要（D1 的加强版）：
+ * 拒收之前有一次同摘要接受，且该次接受之后、拒收之前没有接受过
+ * 其他摘要（即被拒的摘要仍是槽里的当前值）。 */
+lemma dedup_reject_is_latest_accept [use_induction]:
+  "All sid m dg #i. RejectNodeid(sid, m, dg) @ #i
+   ==> (Ex #j. AcceptNodeid(sid, m, dg) @ #j & #j < #i
+      & (All #k dg2. AcceptNodeid(sid, m, dg2) @ #k & #j < #k & #k < #i
+         ==> dg2 = dg))"
+
+/* D3 边界重投不拦（exists-trace，H6 边界在子模型里的对应物）：
+ * 接受 A、再接受重签的 B（新摘要）、再重投 A：第三步不被去重拦下。
+ * 单槽去重的局限是模型内可观测的，不被掩盖。 */
+lemma dedup_boundary_replay_accepted:
+  exists-trace
+  "Ex sid m dg1 dg2 #i #j #k. AcceptNodeid(sid, m, dg1) @ #i
+   & AcceptNodeid(sid, m, dg2) @ #j
+   & AcceptNodeid(sid, m, dg1) @ #k & #i < #j & #j < #k
+   & not (dg1 = dg2)"
+
+/* D4 重签同一 M 接受一次（exists-trace，设计 §2.2 第 7 条）：
+ * 同一 NODEID 内容 m 以新 hedged 随机性重签（新摘要 dg2 ≠ dg1），
+ * 第二次投递被接受。 */
+lemma dedup_resign_accepted:
+  exists-trace
+  "Ex sid m dg1 dg2 #i #j. AcceptNodeid(sid, m, dg1) @ #i
+   & AcceptNodeid(sid, m, dg2) @ #j & #i < #j & not (dg1 = dg2)"
+
+/* D5 单槽去重（H6 在子模型里的对应物）：
+ * 同一会话同一方向上，两次同摘要接受之间必然有一次不同摘要的接受
+ * （Dedup 是线性事实，接受即覆盖记录；同摘要再接受须先被不同摘要覆盖）。
+ * 见证接受的内容不限（槽位按会话键控，任何内容的 NODEID 都能覆盖槽位）；与完整模型 H6（`qam-handshake-v4.spthy` L377–381）逐字对应。 */
+lemma dedup_single_slot [use_induction]:
+  "All sid m dg #i #j. AcceptNodeid(sid, m, dg) @ #i
+   & AcceptNodeid(sid, m, dg) @ #j & #i < #j
+   ==> (Ex #k dg2 m2. AcceptNodeid(sid, m2, dg2) @ #k
+      & #i < #k & #k < #j & not (dg = dg2))"
+
+
+end

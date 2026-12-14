@@ -1,0 +1,18 @@
+{
+  "header": {
+    "height": 1,
+    "prev_hash": "0a7fdbe5f65eb6cac0798ef43dced59e91a59b6a4d5841572ecff657364b1406",
+    "merkle_root": "dc5713b9c41442c68256c37c59b96f0ec41f1026cb48dd76af18619aa97c2caf",
+    "timestamp": 1798761630,
+    "target_hex": "0x100000000000000000000000000000000000000000000000000000000",
+    "header_hash": "cbe9062773972bb2aa715c8e0fc17af82c11a15537c89bdfe9f4d6914ca38f11",
+    "genesis_header_hash": "0a7fdbe5f65eb6cac0798ef43dced59e91a59b6a4d5841572ecff657364b1406",
+    "coinbase_txid": "609ba7335071d8529ff23049e29505d9869de71911cd9960df5f4b61e9c2624b"
+  },
+  "nonce": 9503385187,
+  "mix_hash": "5092fb9c192ed04c45ab86d3524fe179101c5ca2cf3406f276fb5be9437215e7",
+  "result": "0000000032c7f53a2a22133465e659bc678973b616b5e390c4c1654d559a74fa",
+  "target": "2**224",
+  "mine_evidence_md5": "5666fef2037af2388129ee268fdc318c",
+  "note": "h=1 head mined on a private test machine 2026-12-09 (4x V100, winner GPU 2, 34.038s). Coinbase was built with an ephemeral ML keypair (lane1_helpers.make_coinbase) whose key was not saved, so the same coinbase tx cannot be rebuilt; only header-level verification is possible (see STAGE4-LANE2-REPORT.md)."
+}
