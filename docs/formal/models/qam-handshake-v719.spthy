@@ -1,0 +1,489 @@
+/* ==========================================================================
+ * QAM 握手模型一（Tamarin）— v7.19 版（stage 2 lane 1，2026-12-09）
+ * 文件：qam-handshake-v719.spthy（变体 A：CertificateVerify 的 ML-DSA ctx
+ *      按规划 H-A4(a) 传入 'QAM/v6/nodeid'）
+ *
+ * 依据：设计 v7.19（qac-pow-gpu-design-v7.19-draft.md，3,203 行，
+ *      md5 099b60f3dcf74f6d68d13b00a568aa6f）§5.2（TLS 1.3 +
+ *      X25519MLKEM768 + ML-DSA-65 RPK）、§2.2 第 2/7 条（M_nodeid、
+ *      NODEID 去重）、§14 分层判据、§15.6 握手迁移路径（F282）、
+ *      §16.1 F-7/F279（创始人上限是约定，不是共识）；
+ *      形式化验证规划 formal-verification-plan.md §1。
+ * 生成：make_v719.py（stage2/），源文件 qam-handshake-v4.spthy
+ *      （md5 25635f0777e22d50a12f669067628b12）。
+ *
+ * 与第一阶段 v4 的差异（只改这些，其余规则与引理逐字节相同）：
+ *  D-HS1 依据从 v7.2 升到 v7.19；握手规则本身无改动（v7.11–v7.19 对
+ *        §5.2 握手协议无实质改动；改动集中在 §14/§15/§16，见共识模型）。
+ *  D-HS2 （F282，§15.6/§15.7 15-17）ML-DSA-65（sigalg 0x0905）是唯一
+ *        live 轨道：服务器实测（2026-12-08，证据包 exp2-evidence.tar.gz）
+ *        证实 SLH-DSA RPK 轨道不通——oqs-provider 不暴露 SLH-DSA、
+ *        libssl 无 0x0919 方案、s_server/s_client 的 RPK 车辆不通。
+ *        本模型本来就只建 ML-DSA-65 RPK（无 SLH 规则），与 v7.19 一致；
+ *        新增引理 no_slh_rpk_accepted（空真式，见引理注释），把“SLH
+ *        轨道不在 live 模型里”写成可核对的引理，而不是只留在注释里。
+ *        H_end_tls 后“ML-DSA RPK 不再接受”暂不生效（前提是 SLH 轨道
+ *        可用，前提不成立），本模型不建 H_end_tls 切换。
+ *  D-HS3 （F279，§16.1 F-7）创始人算力上限 10%→5%→2%→1% 是约定
+ *        （自声明承诺），不是共识规则：共识层看不见“出块者是谁”，
+ *        上限不进共识验证、不进区块有效性判定、不进 Tamarin 模型。
+ *        本模型不建该上限（无规则、无引理），与 v7.19 一致。
+ *  D-HS4  修正 v4 文件头第 7 条过期陈述：H4–H9 在 v4 已激活（不是
+ *        TODO）。阶段 1.5 结论（stage1.5-report-20261207.md）：
+ *        完整 v4 上 H4/H5/H7/H8/H9 verified（4/4/4/8/2 步）；
+ *        H6 与 H6 边界在 64 GiB 帽内完整搜索不可证（默认启发式
+ *        OOM 到 100.3/103.6 GB 真实 RSS，被内核 OOM-killer 杀掉；
+ *        100 GB ulimit 假说已证伪）。H6 分解见 qam-dedup-v719.spthy。
+ *
+ * v4 相对 v3 的改动（2026-12-07，阶段 1.5，原文保留）：
+ *  F5 协商绑定（H7）：CH/SH 携带协商三元组 neg = <'TLS1.3', '0x1302',
+ *      '0x11EC'>，neg 进入 trS。篡改 neg 即服务器规则模式匹配失败或
+ *      Finished 失败，无法完成会话。
+ *  F6 密钥标签（H8）：Secret(sid, k) 改为 Secret(sid, lbl, k)，
+ *      lbl ∈ {'cApp', 'sApp'}；H1/H2/H2-control 引理同步改写。
+ *  H4/H5/H6（含边界 exists-trace）/H7/H8/H9 引理激活。
+ *
+ * ==========================================================================
+ * 诚实边界（必读，写进每一份模型报告的头部）：
+ *  1. 模型把 ML-DSA-65 / ML-KEM-768 / SHA3-256 / HKDF-SHA-384 当作完美原语
+ *     （理想签名、理想 KEM、单向哈希）。若格原语本身被攻破，本模型全部作废。
+ *  2. 证明的是模型，不是实现。实现 bug、RNG 故障、侧信道、编译器问题、
+ *     liboqs/oqs-provider 的实现细节一律不在本模型里。
+ *  3. 模型通过 ≠ 链已证明安全 ≠ 已审计 ≠ 可上主网。整条链抗量子仍判未证明。
+ *  4. 本文件是单人自审，未经独立复核。
+ *  5. 握手消息在模型里以明文 Out() 建模（TLS 1.3 实际加密传输证书等消息），
+ *     这只会加强攻击者（能看到更多），不削弱结论。
+ *  6. sid 是建模标签（会话标识），不是协议字段；transcript 不含 sid。
+ *  7. H6 与 H6 边界在完整模型上未验证（见 D-HS4）；H6 分解见
+ *     qam-dedup-v719.spthy（小引理在去重子模型里证，不冒充完整 H6）。
+ * ==========================================================================
+ * 模型假设（规划 §0.4 + §1.4，逐项）：
+ *  H-A1 KEM 抽象：ML-KEM-768 建模为理想 KEM（aenc/adec），不建模格困难问题。
+ *  H-A2 签名抽象：ML-DSA-65 建模为理想签名（sign/verify），不建模 FIPS 204
+ *       内部 M'/μ 构造、拒绝采样、hedged rnd；M'/μ 逐字节正确性由钱包 KAT 覆盖。
+ *  H-A3 混合拼接抽象：64 B 共享秘密 = <ss_MLKEM, ss_X25519> 有序对；
+ *       HKDF-SHA-384 建模为带域分隔标签的单向函数 h(<label, ...>)；
+ *       AES-256-GCM 记录层建模为抽象（本版不建记录层加密，只建密钥派生）。
+ *  H-A4 CertificateVerify ctx：本文件为变体 A（ctx = 'QAM/v6/nodeid'）；
+ *       变体 B（ctx 为空值）结论分别报告。MVP 实测 CV 用空 ctx（H3 实测），
+ *       因此变体 B 更接近实测实现。
+ *  H-A5 RPK 固定假设：RPK 与 node_id 的绑定由带外固定（pin）建立；
+ *       首次连接的信任建立（TOFU / 带外分发）不在本模型里。
+ *  H-A6 完美随机数：所有 Fr 新鲜值均匀随机、永不碰撞、永不复用。
+ *  H-A7 Dolev-Yao 攻击者：控制网络（拦截/篡改/重放/注入），不能攻破原语本身。
+ *  H-A8 长期密钥泄露模型：H2 的前向安全只覆盖“会话结束后泄露”的情形；
+ *       会话进行中泄露长期密钥时会话密钥可被攻破（见对照引理）。
+ *  H-A9 （F282）SLH-DSA RPK 轨道不通：模型不含任何接受 SLH-DSA RPK
+ *       （0x0919 / 0xFF01）的规则；双轨协商不在本模型里。SLH 轨道重开
+ *       的前置条件是 C 程序 SLH 实测（qam_hs_rpk.c 改写成 SLH 版并跑通），
+ *       未满足之前不得把 SLH 写回 live。
+ * ==========================================================================
+ */
+
+theory QAM_Handshake_v719
+begin
+
+builtins: hashing, signing, asymmetric-encryption, diffie-hellman
+
+/* --------------------------------------------------------------------------
+ * 限制：每方只注册一个长期密钥；去重比较的不等式
+ * -------------------------------------------------------------------------- */
+restriction Unique: "All x #i #j. Unique(x) @ #i & Unique(x) @ #j ==> #i = #j"
+restriction Neq: "All x y #i. Neq(x, y) @ #i ==> not (x = y)"
+
+/* --------------------------------------------------------------------------
+ * 长期密钥注册：每方一个 ML-DSA-65 身份密钥；公钥公开，私钥不出模型
+ * node_id = h(<'0x03', pk(ltk)>)，即 SHA3-256(0x03 || id_pk) 的抽象
+ * -------------------------------------------------------------------------- */
+rule CreateLTK:
+  [ Fr(~ltk) ]
+  --[ Create($A), Unique($A) ]->
+  [ !LTK($A, ~ltk), !PK($A, pk(~ltk)), Out(pk(~ltk)) ]
+
+/* --------------------------------------------------------------------------
+ * 泄露规则（攻击者能力，显式建模，全部带动作事实以便引理引用）
+ * -------------------------------------------------------------------------- */
+rule RevealLTK:
+  [ !LTK($A, ltk) ]
+  --[ RevealLTK($A) ]->
+  [ Out(ltk) ]
+
+/* KEM 临时密钥泄露（ML-KEM 被破的抽象）：泄露当次握手的封装私钥 */
+rule RevealKEM:
+  [ !KEMKey(~sid, kemSk) ]
+  --[ RevealKEM(~sid) ]->
+  [ Out(kemSk) ]
+
+/* X25519 临时密钥泄露（经典部分被破的抽象） */
+rule RevealDH:
+  [ !DHKey(~sid, xsk) ]
+  --[ RevealDH(~sid) ]->
+  [ Out(xsk) ]
+
+/* --------------------------------------------------------------------------
+ * 客户端发起：ClientHello
+ *   CH = <C, S, 'CH', sid, cr, pkK, xpkC>
+ *   pkK = ML-KEM-768 封装公钥（模型抽象为 pk(kemSk)）
+ *   xpkC = 'g'^xskC（X25519 公钥）
+ * -------------------------------------------------------------------------- */
+rule ClientHello:
+  [ !LTK($C, ltkC), !PK($S, pkS), Fr(~cr), Fr(~xskC), Fr(~kemSk), Fr(~sid) ]
+  --[ ]->
+  [ St_C1($C, $S, ~sid, ~cr, ~xskC, ~kemSk, pkS, ltkC)
+  , Out(<$C, $S, 'CH', ~sid, ~cr, <'TLS1.3', '0x1302', '0x11EC'>, pk(~kemSk), 'g'^~xskC>)
+  , !KEMKey(~sid, ~kemSk)
+  , !DHKey(~sid, ~xskC)
+  ]
+
+/* --------------------------------------------------------------------------
+ * 服务器回 flight：ServerHello + Certificate(RPK) + CertificateVerify + Finished
+ *   ct   = aenc(~ss1, pkK)            （ML-KEM-768 封装，理想 KEM）
+ *   ss2  = xpkC ^ xskS                （X25519 共享秘密）
+ *   trS  = <sid, cr, sr, pkK, xpkC, ct, xpkS, pk(ltkS)>   （服务器 transcript，含 sid 与服务器证书；v3 F4）
+ *   trC  = <trS, pkC>                 （完整 transcript，另含客户端证书）
+ *   hs   = h(<'hs', ss1, ss2, trS>)   （HKDF-SHA-384 的抽象，域分隔 'hs'）
+ *   cvS  = sign(<cvCtx, 'TLS 1.3, server CertificateVerify', h(trS)>, ltkS)
+ *          cvCtx 在变体 A = 'QAM/v6/nodeid'，变体 B = 'empty-ctx'
+ *   finS = h(<'finS', hs, trS>)
+ * 服务器在此刻只建立 Running + SessionComplete（v2 修正 F2：Secret 不在此刻发出，
+ * 应用流量密钥须等客户端认证后才在 ServerComplete 发出）。
+ * -------------------------------------------------------------------------- */
+rule ServerFlight:
+  [ In(<$C, $S, 'CH', sid, cr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC>)
+  , !LTK($S, ltkS), !PK($C, pkC)
+  , Fr(~sr), Fr(~xskS), Fr(~ss1)
+  ]
+  --[ Running($S, <sid, cr, ~sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS)>, h(<'0x03', pk(ltkS)>))
+     , SessionComplete($S, $C, <<sid, cr, ~sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS)>, pkC>)
+     ]->
+  [ St_S1($S, $C, sid, <sid, cr, ~sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS)>, <<sid, cr, ~sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS)>, pkC>, h(<'hs', ~ss1, xpkC^~xskS, <sid, cr, ~sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS)>>), ltkS, pkC)
+  , Out(<$S, $C, 'SH', ~sr, <'TLS1.3', '0x1302', '0x11EC'>, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS), sign(<'QAM/v6/nodeid', 'TLS 1.3, server CertificateVerify', h(<sid, cr, ~sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS)>)>, ltkS), h(<'finS', h(<'hs', ~ss1, xpkC^~xskS, <sid, cr, ~sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS)>>), <sid, cr, ~sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS)>>) >)
+  , !DHKey(sid, ~xskS)
+  , Dedup(<<sid, cr, ~sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, aenc(~ss1, pkK), 'g'^~xskS, pk(ltkS)>, pkC>, $C, 'none')
+  ]
+
+/* --------------------------------------------------------------------------
+ * 客户端完成握手：验 ServerHello + CertificateVerify + Finished，
+ * 发自己的 Certificate + CertificateVerify + Finished，完成会话。
+ *   ss1 = adec(ct, kemSk)         （ML-KEM-768 解封装）
+ *   ss2 = xpkS ^ xskC             （X25519，DH 方程保证与服务器的 ss2 相等）
+ *   trS = <sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>   （pkS 为飞行中的服务器证书；sid 来自 St_C1，v3 F4）
+ *   trC = <trS, pk(ltkC)>         （完整 transcript，含客户端证书）
+ *   cvC = sign(<cvCtx, 'TLS 1.3, client CertificateVerify', h(trC)>, ltkC)
+ *   finC = h(<'finC', hs, trC>)
+ * 验签方式：In() 模式匹配 sign(..., ltkS) + !PK($S, pk(ltkS)) 绑定；
+ * Finished 方式：In() 模式匹配 h(<'finS', hs, trS>) 的完整嵌套项。
+ * 关键（v2 修正 F1）：trS 含 pkS，服务器 CV 覆盖 h(trS)，替换证书即破坏 CV，
+ * 因此接受的飞行必有 pkS = pk(ltkS)，Commit 的 node_id 与服务器 Running 一致。
+ * -------------------------------------------------------------------------- */
+rule ClientComplete:
+  [ St_C1($C, $S, sid, cr, xskC, kemSk, pkS, ltkC)
+  , !PK($S, pk(ltkS))
+  , In(<$S, $C, 'SH', sr, <'TLS1.3', '0x1302', '0x11EC'>, ct, xpkS, pkS, sign(<'QAM/v6/nodeid', 'TLS 1.3, server CertificateVerify', h(<sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>)>, ltkS), h(<'finS', h(<'hs', adec(ct, kemSk), xpkS^xskC, <sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>>), <sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>>) >)
+  ]
+  --[ Commit($C, $S, <sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>, h(<'0x03', pkS>))
+     , Running($C, <<sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>, pk(ltkC)>, h(<'0x03', pk(ltkC)>))
+     , SessionComplete($C, $S, <<sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>, pk(ltkC)>)
+     , Secret(sid, 'cApp', h(<'cApp', h(<'hs', adec(ct, kemSk), xpkS^xskC, <sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>>), <<sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>, pk(ltkC)>>))
+     , Secret(sid, 'sApp', h(<'sApp', h(<'hs', adec(ct, kemSk), xpkS^xskC, <sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>>), <<sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>, pk(ltkC)>>))
+     ]->
+  [ St_Sess($C, $S, sid, <<sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>, pk(ltkC)>, h(<'hs', adec(ct, kemSk), xpkS^xskC, <sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>>), ltkC, pkS)
+  , Out(<$C, $S, 'CF', pk(ltkC), sign(<'QAM/v6/nodeid', 'TLS 1.3, client CertificateVerify', h(<<sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>, pk(ltkC)>)>, ltkC), h(<'finC', h(<'hs', adec(ct, kemSk), xpkS^xskC, <sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>>), <<sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>, pk(ltkC)>>) >)
+  , Dedup(<<sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pk(kemSk), 'g'^xskC, ct, xpkS, pkS>, pk(ltkC)>, $S, 'none')
+  ]
+
+/* --------------------------------------------------------------------------
+ * 服务器完成握手：验客户端 Certificate + CertificateVerify + Finished。
+ * CF 消息现携带客户端证书 pkC（v2 修正 F1）；服务器 Commit 的 node_id 用
+ * St_S1 里存的 pkC（即 !PK($C, pkC)），与客户端 Running 的 pk(ltkC) 一致。
+ * v2 修正 F2：服务器的应用流量密钥在此刻才发出（Secret 动作事实）。
+ * -------------------------------------------------------------------------- */
+rule ServerComplete:
+  [ St_S1($S, $C, sid, trS, trC, hs, ltkS, pkC)
+  , !PK($C, pk(ltkC))
+  , In(<$C, $S, 'CF', pkC, sign(<'QAM/v6/nodeid', 'TLS 1.3, client CertificateVerify', h(trC)>, ltkC), h(<'finC', hs, trC>)>)
+  ]
+  --[ Commit($S, $C, trC, h(<'0x03', pkC>))
+     , Secret(sid, 'cApp', h(<'cApp', hs, trC>))
+     , Secret(sid, 'sApp', h(<'sApp', hs, trC>))
+     ]->
+  [ St_Sess($S, $C, sid, trC, hs, ltkS, pkC) ]
+
+/* --------------------------------------------------------------------------
+ * M_nodeid 发送（双向通用规则；任一完成会话的方都可发）
+ *   M     = <'QAM/v6/nodeid', '0x00', 'chainFp', nodeId, h(trC)>
+ *           chainFp = 完整 32 字节链指纹 SHA3-256("QAM/mainnet/v6") 的抽象
+ *           nodeId  = h(<'0x03', pk(ltkMe)>)，即 SHA3-256(0x03 || id_pk)
+ *   sig   = <sign(M, ltkMe), ~rnd>
+ *           ~rnd 是 hedged 签名随机性的抽象：同一 M 重签时签名不同、
+ *           摘要不同（设计 §2.2 第 7 条“重签同一 M 接受一次”的依据）
+ *   hdr   = <'QNID', 'v1', 'chainFp', nodeId, h(trC)>   （119 字节 wire 头的抽象）
+ *   digest = h(<hdr, sig>)                              （去重摘要的抽象）
+ * -------------------------------------------------------------------------- */
+rule SendNodeid:
+  [ St_Sess($Me, $Peer, sid, trC, hs, ltkMe, pkPeer), Fr(~rnd) ]
+  --[ SendNodeid(trC, $Me, h(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkMe)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkMe)>), h(trC)>, ltkMe), ~rnd>>)) ]->
+  [ St_Sess($Me, $Peer, sid, trC, hs, ltkMe, pkPeer)
+  , Out(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkMe)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkMe)>), h(trC)>, ltkMe), ~rnd>>)
+  ]
+
+/* --------------------------------------------------------------------------
+ * M_nodeid 接收（首次：去重记录为空 'none'）
+ * 检查顺序按实现 verify_nodeid_session()：先查去重摘要（本规则是无记录分支），
+ * 再验全部检查（magic、version、链指纹、node_id == h(<'0x03', 对端 RPK)、
+ * transcript_hash == h(本会话 transcript)、ML-DSA 签名 ctx 'QAM/v6/nodeid'），
+ * 通过后才记录摘要（覆盖 'none'）。
+ * -------------------------------------------------------------------------- */
+rule RecvNodeidFirst:
+  [ St_Sess($Me, $Peer, sid, trC, hs, ltkMe, pkPeer)
+  , Dedup(trC, $Peer, 'none')
+  , !PK($Peer, pk(ltkPeer))
+  , In(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>)
+  ]
+  --[ AcceptNodeid(trC, $Peer, h(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>), h(trC)) ]->
+  [ St_Sess($Me, $Peer, sid, trC, hs, ltkMe, pkPeer)
+  , Dedup(trC, $Peer, h(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>))
+  ]
+
+/* --------------------------------------------------------------------------
+ * M_nodeid 接收（后续：已有去重记录，且新摘要与记录不同）
+ * Neq 限制保证：逐字节相同的重投走 RecvNodeidDup，不走本规则。
+ * -------------------------------------------------------------------------- */
+rule RecvNodeidLater:
+  [ St_Sess($Me, $Peer, sid, trC, hs, ltkMe, pkPeer)
+  , Dedup(trC, $Peer, d)
+  , !PK($Peer, pk(ltkPeer))
+  , In(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>)
+  ]
+  --[ Neq(d, h(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>))
+     , AcceptNodeid(trC, $Peer, h(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>), h(trC)) ]->
+  [ St_Sess($Me, $Peer, sid, trC, hs, ltkMe, pkPeer)
+  , Dedup(trC, $Peer, h(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>))
+  ]
+
+/* --------------------------------------------------------------------------
+ * M_nodeid 接收（逐字节重投：摘要与记录相同，直接拒收，不再验签）
+ * 本规则的 Dedup 模式与 In() 的摘要是同一项：只有逐字节相同的重投能触发。
+ * 拒收后记录不变。
+ * -------------------------------------------------------------------------- */
+rule RecvNodeidDup:
+  [ St_Sess($Me, $Peer, sid, trC, hs, ltkMe, pkPeer)
+  , Dedup(trC, $Peer, h(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>))
+  , !PK($Peer, pk(ltkPeer))
+  , In(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>)
+  ]
+  --[ RejectNodeid(trC, $Peer, h(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>)) ]->
+  [ St_Sess($Me, $Peer, sid, trC, hs, ltkMe, pkPeer)
+  , Dedup(trC, $Peer, h(<<'QNID', 'v1', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, <sign(<'QAM/v6/nodeid', '0x00', 'chainFp', h(<'0x03', pk(ltkPeer)>), h(trC)>, ltkPeer), rnd>>))
+  ]
+
+/* ==========================================================================
+ * 引理 H1–H3（本版激活并证明）
+ * ========================================================================== */
+
+/* H1 会话密钥机密性（混合加强版）：
+ * 攻击者知道任一应用流量密钥，必然是长期密钥泄露，或 KEM 与 X25519
+ * 两个分量同时被破。任一分量单独被破不足以泄露会话密钥——这正是
+ * 设计 §5.2 “任一部分被破，另一部分仍保会话秘密”的宣称。
+ * 规划原文 H1（K(k) ==> RevealLTK | RevealKEM | RevealDH）是本引理的推论。
+ */
+lemma session_key_secrecy_hybrid:
+  "All sid lbl k #i #j. Secret(sid, lbl, k) @ #i & K(k) @ #j
+   ==> (Ex A #r. RevealLTK(A) @ #r)
+     | (Ex #r1 #r2. RevealKEM(sid) @ #r1 & RevealDH(sid) @ #r2)"
+
+/* H2 前向安全：
+ * 攻击者知道会话密钥，必然是长期密钥在会话完成前泄露，
+ * 或 KEM 与 X25519 两个分量同时被破。会话完成后的长期密钥泄露
+ * 不泄露该会话密钥（时序约束 #r < #i，#i 为 Secret 动作时间点）。
+ * v2 说明：Secret 的时间点 #i 现在是 ClientComplete（客户端）或
+ * ServerComplete（服务器）——即相互认证完成之后，与规划 H2 的
+ * “会话完成事件 SessionComplete 之后”一致（同一规则实例的同一时间点）。
+ */
+lemma forward_secrecy:
+  "All sid lbl k #i #j. Secret(sid, lbl, k) @ #i & K(k) @ #j
+   ==> (Ex A #r. RevealLTK(A) @ #r & #r < #i)
+     | (Ex #r1 #r2. RevealKEM(sid) @ #r1 & RevealDH(sid) @ #r2)"
+
+/* H2 对照引理（exists-trace）：会话进行中泄露长期密钥时，
+ * 攻击者确实能知道会话密钥。证明模型能区分两种时序，
+ * 否则 H2 可能是空真。
+ */
+lemma forward_secrecy_control:
+  exists-trace
+  "Ex sid lbl k A #i #j #r. Secret(sid, lbl, k) @ #i & K(k) @ #j & RevealLTK(A) @ #r & #r < #i"
+
+/* H3 相互认证（注入式一致性），客户端认证服务器方向：
+ * 客户端每一次 Commit 必然对应服务器先前唯一的一次 Running，
+ * 且双方一致的 node_id 就是服务器 RPK 的哈希绑定（h(<'0x03', pk(ltkS)>)）。
+ * v3 说明：Commit 与 Running 在此方向锚定 trS（服务器 transcript）+ 服务器
+ * node_id，不含客户端身份——客户端方向只认证服务器（见文件头 F3）。
+ * 例外析取 (Ex A #r. RevealLTK(A) @ #r) 是标准表述，不是放宽：
+ * 长期密钥泄露后攻击者可伪造 CertificateVerify 冒充服务器，
+ * 此时“认证成立”在定义上就不可能——H1 已用同一结构
+ * （K(k) ==> RevealLTK | ...）。不加该析取，引理在带泄露规则的
+ * 模型里是可证伪的（反例即泄露后冒充），那是引理表述问题，
+ * 不是协议设计问题。加析取后引理的真实含义是：
+ * “只要长期密钥未泄露，注入式一致性成立”。
+ */
+lemma mutual_authentication_client:
+  "All C S tr nid #i. Commit(C, S, tr, nid) @ #i
+   ==> (Ex #j. Running(S, tr, nid) @ #j & #j < #i
+      & (All #k. Commit(C, S, tr, nid) @ #k ==> #k = #i))
+     | (Ex A #r. RevealLTK(A) @ #r)"
+
+/* H3 相互认证（注入式一致性），服务器认证客户端方向（同上） */
+lemma mutual_authentication_server:
+  "All S C tr nid #i. Commit(S, C, tr, nid) @ #i
+   ==> (Ex #j. Running(C, tr, nid) @ #j & #j < #i
+      & (All #k. Commit(S, C, tr, nid) @ #k ==> #k = #i))
+     | (Ex A #r. RevealLTK(A) @ #r)"
+
+
+/* ==========================================================================
+ * 引理 H4–H6（v4 激活；H1–H3 已在 v3 上 verified）
+ * ========================================================================== */
+
+/* H4 Transcript 绑定：
+ * 接受一条 NODEID 蕴含其 transcript_hash 等于接受方本会话的 transcript 哈希。
+ * 本模型中 AcceptNodeid 的第 4 个参数在规则里就是 h(trC)，引理按构造成立；
+ * 它的价值是把“transcript 绑定”写成可核对的引理，而不是只留在规则注释里。
+ */
+lemma nodeid_transcript_binding:
+  "All tr peer dg th #i. AcceptNodeid(tr, peer, dg, th) @ #i ==> th = h(tr)"
+
+/* H5 跨会话重放不可行：
+ * 同一摘要在发送会话 trA 与接受会话 trB 出现，必然 trA = trB。
+ * 拒收机理是 transcript 绑定（摘要的 hdr 含 h(tr)），不是签名失效——
+ * 签名本身离线验签仍有效（对应 R7 G0 的实测：旧会话 NODEID 投进新会话被拒）。
+ * SendNodeid 与 AcceptNodeid 的第 2 个参数都是发送方身份 X（同一主体）。
+ */
+lemma cross_session_replay_rejected:
+  "All trA trB X dg th #i #j. SendNodeid(trA, X, dg) @ #i
+   & AcceptNodeid(trB, X, dg, th) @ #j ==> trA = trB"
+
+/* H6 同会话重复 NODEID 去重（单槽语义）：
+ * 同一会话同一方向上，两次同摘要接受之间必然有一次不同摘要的接受
+ * （Dedup 是线性事实，接受即覆盖记录；同摘要再接受须先被不同摘要覆盖）。
+ */
+lemma nodeid_dedup_single_slot:
+  "All tr peer dg th #i #j. AcceptNodeid(tr, peer, dg, th) @ #i
+   & AcceptNodeid(tr, peer, dg, th) @ #j & #i < #j
+   ==> (Ex #k dg2. AcceptNodeid(tr, peer, dg2, th) @ #k
+      & #i < #k & #k < #j & not (dg = dg2))"
+
+/* H6 边界 trace（exists-trace）：单槽去重的局限是模型内可观测的。
+ * 接受 A、再接受重签的 B（新摘要）、再重投 A：第三步不被去重拦下。
+ * （v3 注释草稿里的 th 未绑定，已修正：th 列入 Ex。）
+ * 幂等性：重投不产生任何新状态变化（只覆盖同一条 Dedup 记录）。
+ */
+lemma dedup_boundary_replay_accepted:
+  exists-trace
+  "Ex tr peer dg1 dg2 th #i #j #k. AcceptNodeid(tr, peer, dg1, th) @ #i
+   & AcceptNodeid(tr, peer, dg2, th) @ #j
+   & AcceptNodeid(tr, peer, dg1, th) @ #k & #i < #j & #j < #k
+   & not (dg1 = dg2)"
+
+
+/* ==========================================================================
+ * 引理 H7–H9（v4 激活）
+ * ========================================================================== */
+
+/* H7 降级防护：
+ * 任一完成的会话，其 transcript 必然绑定协商三元组
+ * <'TLS1.3', 'TLS_AES_256_GCM_SHA384' (0x1302), X25519MLKEM768 (0x11EC)>。
+ * 诚实注：本模型没有多选项协商面——设计本身只定一种配置
+ * （TLS 1.3 + 单一套件 + 单一密钥交换组，禁止降级、无回退协商），
+ * 因此本引理证明的是“transcript 绑定协商参数，篡改即无法完成会话”
+ * （CH/SH 的 neg 字段被篡改时服务器规则模式匹配失败、或 Finished 失败），
+ * 不是“在多选项协商中抵抗降级攻击”（模型里没有多选项可供降级）。
+ */
+lemma no_downgrade:
+  "All A B tr #i. SessionComplete(A, B, tr) @ #i
+   ==> (Ex trS pkC sid cr sr pkK xpkC ct xpkS pkS. tr = <trS, pkC>
+      & trS = <sid, cr, sr, <'TLS1.3', '0x1302', '0x11EC'>, pkK, xpkC, ct, xpkS, pkS>)"
+
+/* H8 密钥分离（密钥部分）：
+ * 同一会话的客户端方向与服务器方向应用流量密钥永不相等——
+ * 二者由不同域分隔标签 'cApp' / 'sApp' 派生，h 是单射自由函数符号。
+ * 诚实注：记录层 nonce 分离不在本模型里（H-A3：本版不建记录层加密，
+ * 只建密钥派生）；本引理只覆盖密钥分离，不覆盖 nonce 分离。
+ */
+lemma key_separation:
+  "All sid k1 k2 #i #j. Secret(sid, 'cApp', k1) @ #i
+   & Secret(sid, 'sApp', k2) @ #j ==> not (k1 = k2)"
+
+/* H9 0-RTT / PSK 关闭：
+ * 模型规则集中根本没有 0-RTT early data 与 PSK 会话恢复规则，
+ * 因此不存在 AcceptEarlyData 事件。
+ * 空真式通过，须注明：该性质的通过依赖于模型未建这两条路径这一事实，
+ * 而非协议本身的证明（见规划 §1.3）。
+ */
+lemma no_0rtt_no_psk:
+  "All #i. AcceptEarlyData() @ #i ==> F"
+
+/* ==========================================================================
+ * 引理 H4–H9（v3 时 TODO；v4 已激活，见上；本段注释保留为历史意向）
+ * 下一阶段逐条激活。意向如下（形式化表述方向见规划 §1.3）：
+ *
+ * H4 Transcript 绑定：
+ *   lemma nodeid_transcript_binding:
+ *     "All tr peer dg th #i. AcceptNodeid(tr, peer, dg, th) @ #i ==> th = h(tr)"
+ *   （本版 AcceptNodeid 已带 th 参数；激活时直接写出。）
+ *
+ * H5 跨会话重放不可行：
+ *   lemma cross_session_replay_rejected:
+ *     "All trA trB peer dg #i #j. SendNodeid(trA, peer, dg) @ #i
+ *      & AcceptNodeid(trB, peer, dg, th) @ #j ==> trA = trB"
+ *   （对照 R7 G0：旧会话 NODEID 投进新会话必须被拒；拒收机理是
+ *    transcript 绑定，不是签名失效。）
+ *
+ * H6 同会话重复 NODEID 去重（单槽语义，注意边界）：
+ *   lemma nodeid_dedup_single_slot:
+ *     "All tr peer dg #i #j. AcceptNodeid(tr, peer, dg, th) @ #i
+ *      & AcceptNodeid(tr, peer, dg, th) @ #j & #i < #j
+ *      ==> (Ex #k dg2. AcceptNodeid(tr, peer, dg2, th) @ #k
+ *         & #i < #k & #k < #j & not (dg = dg2))"
+ *   （两次同摘要接受之间必然有一次不同摘要的接受。）
+ *   lemma dedup_boundary_replay_accepted: exists-trace
+ *     "Ex tr peer dg1 dg2 #i #j #k. AcceptNodeid(tr, peer, dg1, th) @ #i
+ *      & AcceptNodeid(tr, peer, dg2, th) @ #j
+ *      & AcceptNodeid(tr, peer, dg1, th) @ #k & #i < #j & #j < #k"
+ *   （边界 trace：接受 A、再接受 B、再重投 A 不被去重拦下——
+ *    单槽去重的局限是模型内可观测的，不被掩盖。）
+ *
+ * H7 降级防护：
+ *   lemma no_downgrade:
+ *     "All tr #i. SessionComplete(tr) @ #i
+ *      ==> (Ex cr sr pkK xpkC ct xpkS. tr = <cr, sr, pkK, xpkC, ct, xpkS>)"
+ *   （意向待细化：协商版本/套件/组须进入 transcript 绑定；
+ *    本版 tr 已含 key_share 全部值，篡改即 Finished 失败。
+ *    激活时须覆盖 CH/SH 协商字段被篡改的攻击者规则。）
+ *
+ * H8 密钥分离：
+ *   lemma key_separation:
+ *     "All sid k1 k2 #i #j. Secret(sid, k1) @ #i & Secret(sid, k2) @ #j
+ *      ==> k1 = k2 | (Ex ... )"
+ *   （意向待细化：客户端与服务器应用流量密钥由不同域分隔标签
+ *    'cApp'/'sApp' 派生，永不相等；激活时改写为不等式引理。）
+ *
+ * H9 0-RTT / PSK 关闭：
+ *   lemma no_0rtt_no_psk:
+ *     "All #i. AcceptEarlyData() @ #i ==> False"
+ *   （空真式通过须注明：模型规则集中根本没有 0-RTT/PSK 规则，
+ *    该性质的通过依赖于模型未建这两条路径这一事实。）
+ * ==========================================================================
+ */
+
+
+/* F282（v7.19 §15.6）：ML-DSA-65（0x0905）是唯一 live 轨道，SLH-DSA RPK
+ * 轨道（0x0919 / 0xFF01）不通、不在 live 模型里。
+ * 模型规则集中根本没有接受 SLH-DSA RPK 的规则，因此不存在
+ * AcceptSLHRPK 事件。空真式通过，须注明：该性质的通过依赖于模型未建
+ * SLH 轨道这一事实（与 H9 同款空真），而非协议本身的证明——SLH 轨道
+ * 重开须先满足 C 程序实测前置条件（见文件头 H-A9）。
+ */
+lemma no_slh_rpk_accepted:
+  "All #i. AcceptSLHRPK() @ #i ==> F"
+
+end
