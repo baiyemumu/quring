@@ -16,7 +16,7 @@
 
 [中文 README](README.zh-CN.md) · [English abstract](ABSTRACT.md) ·
 [中文摘要](ABSTRACT.zh-CN.md) · [Review questions](REVIEW-QUESTIONS.md) ·
-[Design draft v7.25](docs/design/qac-pow-gpu-design-v7.25-draft.md) ·
+[Design draft v7.26](docs/design/qac-pow-gpu-design-v7.26-draft.md) ·
 [Pioneers](PIONEERS.md) · [Acknowledgements](ACKNOWLEDGEMENTS.md) ·
 [Official fingerprints](docs/provenance/FINGERPRINTS.md)
 
@@ -45,7 +45,7 @@ unchanged by the rename; they do not denote a separate coin.
 ## Review progress (2026-12-16)
 
 The current design draft is
-[v7.25](docs/design/qac-pow-gpu-design-v7.25-draft.md) (Chinese), the first
+[v7.26](docs/design/qac-pow-gpu-design-v7.26-draft.md) (Chinese), the first
 revision from public review: the first external substantive reviewer,
 **hypothesis-next**, located the root cause of the LWMA difficulty swing
 (scaling the previous target re-applies corrections the same window already
@@ -398,7 +398,7 @@ REVIEW-QUESTIONS.md                highest-value open questions
 SHA256SUMS                         release file hashes
 scripts/verify-release.py          stdlib-only release verifier
 ACKNOWLEDGEMENTS.md / PIONEERS.md  genesis acknowledgements / honour wall
-docs/design/                       design drafts v7.24 and v7.25 (Chinese)
+docs/design/                       design drafts v7.24, v7.25 and v7.26 (Chinese)
 docs/difficulty-review6-*           F322 reproduction report, results, sim
 docs/review-package-v7.24.md       review-package index and status
 docs/formal/                       H6 human argument, models, proof status
