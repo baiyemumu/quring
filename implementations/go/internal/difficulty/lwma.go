@@ -1,4 +1,4 @@
-// LWMA difficulty calculation (F233 ⑧, draft v7.16 §1.4, F141/F31/F292).
+// LWMA difficulty calculation (F233 ⑧, draft v7.25 §1.4, F141/F31/F292/F322).
 //
 // Python counterpart: qam_node/difficulty/lwma.py (integer-only) and
 // qam_node/difficulty/initial_window.py. The two implementations must agree
@@ -11,8 +11,10 @@
 //     solve interval s_1 (weight 1), solve_times[59] the newest s_60
 //     (weight 60); weight sum W = 1,830;
 //   - s_i is clamped to [1, 180] seconds before use;
-//   - t_avg = floor(sum(i * s_i) / 1,830);
-//   - target_new_raw = floor(target_prev * t_avg / 30);
+//   - avg_target = floor(sum(target_i) / 60) over the window blocks
+//     (F322 mean-target base, hypothesis-next issue #2);
+//   - target_new_raw = floor(avg_target * sum(i * s_i) / (1,830 * 30))
+//     (single floor, t_avg is not floored first, F322);
 //   - target_new = clamp(raw, max(1, floor(target_prev/2)), target_prev*2);
 //   - target_new = min(target_new, 2^228).
 //
@@ -86,12 +88,13 @@ func TAvg(solveTimes []int64) (int64, error) {
 	return total / WeightSum, nil
 }
 
-// stepFromTAvg applies target_new = clamp(floor(prev*t_avg/30),
-// max(1, prev//2), prev*2), then min(target_new, 2^228).
-// prevTarget is never mutated; the returned value is freshly allocated.
-func stepFromTAvg(tAvg int64, prevTarget *big.Int) *big.Int {
-	raw := new(big.Int).Mul(prevTarget, big.NewInt(tAvg))
-	raw.Quo(raw, big.NewInt(BlockTimeTargetSeconds))
+// stepFromWindow applies target_new = clamp(
+// floor(avg_target*sum(i*s_i)/(1830*30)), max(1, prev//2), prev*2),
+// then min(target_new, 2^228) (F322). prevTarget is never mutated;
+// the returned value is freshly allocated.
+func stepFromWindow(weightedSum int64, avgTarget, prevTarget *big.Int) *big.Int {
+	raw := new(big.Int).Mul(avgTarget, big.NewInt(weightedSum))
+	raw.Quo(raw, big.NewInt(WeightSum*BlockTimeTargetSeconds))
 	lo := new(big.Int).Quo(prevTarget, big.NewInt(2))
 	if lo.Sign() < 1 {
 		lo.SetInt64(1)
@@ -110,24 +113,56 @@ func stepFromTAvg(tAvg int64, prevTarget *big.Int) *big.Int {
 }
 
 // LWMATarget computes the LWMA target for the next block from the previous
-// 60 solve times (oldest first) and the previous block's target.
+// 60 solve times (oldest first) and the previous block's target, assuming
+// every window block's target equals prevTarget. That assumption is exact
+// for the frozen window (h = 61) and unit vectors; consensus callers with
+// a varying window must use LWMATargetWindow with the real window targets
+// (F322).
+func LWMATarget(solveTimes []int64, prevTarget *big.Int) (*big.Int, error) {
+	if prevTarget == nil {
+		return nil, errors.New("difficulty: prevTarget must not be nil")
+	}
+	windowTargets := make([]*big.Int, Window)
+	for i := range windowTargets {
+		windowTargets[i] = prevTarget
+	}
+	return LWMATargetWindow(solveTimes, windowTargets, prevTarget)
+}
+
+// LWMATargetWindow is the F322 consensus form: windowTargets holds the 60
+// window blocks' targets (h-60..h-1, oldest first), prevTarget is the
+// previous block's target (clamp base).
 //
 // Precondition: h >= 61. For h <= 60 call TargetForHeight instead
 // (F141: LWMA is not computed there). It returns an error when
-// len(solveTimes) != 60 or prevTarget is nil or < 1 (target = 0 headers
-// are invalid, TARGET-CHECK).
-func LWMATarget(solveTimes []int64, prevTarget *big.Int) (*big.Int, error) {
+// len(solveTimes) != 60, len(windowTargets) != 60, or any target is nil
+// or < 1 (target = 0 headers are invalid, TARGET-CHECK).
+func LWMATargetWindow(solveTimes []int64, windowTargets []*big.Int, prevTarget *big.Int) (*big.Int, error) {
 	if prevTarget == nil {
 		return nil, errors.New("difficulty: prevTarget must not be nil")
 	}
 	if prevTarget.Sign() < 1 {
 		return nil, errors.New("difficulty: prevTarget must be >= 1")
 	}
-	tAvg, err := TAvg(solveTimes)
-	if err != nil {
-		return nil, err
+	if len(solveTimes) != Window {
+		return nil, errors.New("difficulty: LWMA window must be 60 solve times")
 	}
-	return stepFromTAvg(tAvg, prevTarget), nil
+	if len(windowTargets) != Window {
+		return nil, errors.New("difficulty: LWMA window must be 60 targets")
+	}
+	sum := new(big.Int)
+	for _, t := range windowTargets {
+		if t == nil || t.Sign() < 1 {
+			return nil, errors.New("difficulty: windowTargets must be >= 1")
+		}
+		sum.Add(sum, t)
+	}
+	avgTarget := sum.Quo(sum, big.NewInt(Window))
+	var weightedSum int64
+	for i, s := range solveTimes {
+		weightedSum += int64(i+1) * ClampSolveTime(s)
+	}
+	return stepFromWindow(weightedSum, avgTarget, prevTarget), nil
 }
 
 // TargetForHeight returns the target for height: h <= 60 returns 2^224

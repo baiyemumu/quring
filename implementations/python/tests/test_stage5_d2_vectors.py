@@ -437,33 +437,45 @@ def test_d2_14_c1_c5_real_signatures_reverified():
 
 # ------------------------------------------- D2-15 F156 确定性模型（F292）
 def test_d2_15_f156_deterministic_model_corrected_climb():
-    """D2-15：F156 时间戳仿真确定性模型——v7.14 F292 修正爬坡重算。
+    """D2-15：F156 时间戳仿真确定性模型——v7.25 F322 mean-target 重算。
 
-    60% 攻击者逐块 +180 秒 claimed（窗口加权稀释）：t_avg 逐块为
-    34/39/44/49/53/58/62，第 7 次更新触及 ×2 钳制、target 到顶 2^228。
-    爬坡 7 块工作量合计 15,249,354,441；3,600 秒累计链工作量
-    309,186,178,761，与无操纵对照组比值 0.9998（操纵不改变累计工作量）。
+    60% 攻击者逐块 +180 秒 claimed：旧公式（缩放 prev）第 7 次更新
+    到顶 2^228；F322 窗口均值基数被历史 target 稀释，第 32 次更新
+    才到顶。前 7 块工作量合计 21,120,718,428；3,600 秒窗累计
+    1,039 块、工作量 309,152,029,531，与无操纵对照组比值 0.9997
+    （操纵不改变累计工作量，结论不变）。
     """
     window = [30] * 60
     target = 2 ** 224
-    tavgs, targets = [], [target]
-    for _ in range(7):
+    wt = [2 ** 224] * 60
+    targets = [target]
+    cap_at = None
+    for k in range(1, 64):
         window = window[1:] + [180]
-        t_avg = sum((i + 1) * s for i, s in enumerate(window)) // 1830
-        tavgs.append(t_avg)
-        target = lwma.lwma_target(window, target)
+        target = lwma.lwma_target(window, target, wt)
         targets.append(target)
-    assert tavgs == [34, 39, 44, 49, 53, 58, 62]
-    assert targets[-1] == 2 ** 228  # 第 7 次更新到顶
+        wt = wt[1:] + [target]
+        if target >= 2 ** 228 and cap_at is None:
+            cap_at = k
+    assert cap_at == 32  # F322：第 32 次更新到顶（旧公式第 7 次）
     works = [chainwork(t) for t in targets[:7]]
-    assert works == [4294967296, 3789677025, 2915136173, 1987592845,
-                     1216893579, 688807686, 356279837]
-    assert sum(works) == 15_249_354_441
-    # 3,600 秒窗：爬坡 7 块 + 其余 1,095 块 @2^228 = 1,102 块。
-    total = sum(works) + 1095 * 2 ** 28
-    assert total == 309_186_178_761
+    assert works == [4294967296, 3690042324, 3232319105, 2871371983,
+                     2577467102, 2331960733, 2122589885]
+    assert sum(works) == 21_120_718_428
+    # 3,600 秒窗：按期望块时间逐块累计（攻击者 60% 算力）。
+    h_att = float(Fraction(6, 10) * Fraction(2 ** 32, 30))
+    cum, total, n = 0.0, 0, 0
+    for t in targets[1:] + [2 ** 228] * 2000:
+        dt = (2 ** 256 / t) / h_att
+        if cum + dt > 3600:
+            break
+        cum += dt
+        total += chainwork(t)
+        n += 1
+    assert n == 1039
+    assert total == 309_152_029_531
     control = 72 * 2 ** 32  # 无操纵对照组 72 块 @2^224
-    assert abs(total / control - 0.9998) < 0.0005
+    assert abs(total / control - 0.9997) < 0.0005
     # 链工作量率比 = 算力比 1.5x（精确分数）：
     h_tot = Fraction(2 ** 32, 30)
     att_rate = Fraction(2 ** 28, 1) / (Fraction(2 ** 28, 1) / (Fraction(6, 10) * h_tot))
@@ -476,23 +488,23 @@ def test_d2_15_f156_deterministic_model_corrected_climb():
 
 
 def test_d2_16_premine_41_block_lead_corrected_values():
-    """D2-16：预挖时间戳领先上限 41 块——按 F292 修正爬坡重算。
+    """D2-16：预挖时间戳领先上限 41 块——按 F322 爬坡重算。
 
-    草案 §1.4 ⑤ 的领先值 6,993.8/7,170.6/7,347.5 秒是 F292 之前
-    “每块翻倍”旧模型算的；按修正爬坡重算为 6,919.3/7,096.2/7,273.1 秒。
-    结论不变（第 41 块 < 7,200 秒、第 42 块 > 7,200 秒），但草案数字
-    已过期，须进 v7.15 修正（候选清单 C-1）。本测试断言修正值，并断言
-    旧值与修正模型不符，以防旧数字被继续引用。
+    F322 mean-target 下领先值 6,851.0/7,027.9/7,204.7 秒
+    （旧公式 F292 口径 6,919.3/7,096.2/7,273.1 秒作废）。
+    结论不变（第 41 块 < 7,200 秒、第 42 块 > 7,200 秒）。
     """
     h_tot = Fraction(2 ** 32, 30)
     h_att = Fraction(6, 10) * h_tot
     window = [30] * 60
     target = 2 ** 224
+    wt = [2 ** 224] * 60
     targets = [target]
     for _ in range(7):
         window = window[1:] + [180]
-        target = lwma.lwma_target(window, target)
+        target = lwma.lwma_target(window, target, wt)
         targets.append(target)
+        wt = wt[1:] + [target]
     seq = targets[:7] + [2 ** 228] * 40
     assert len(seq) == 47
     # 真实块时间 = 期望尝试数 / 攻击者算力（期望值模型，float  deterministic）。
@@ -501,12 +513,10 @@ def test_d2_16_premine_41_block_lead_corrected_values():
     for t in seq:
         cum.append(cum[-1] + (2 ** 256 / t) / h_att_f)
     leads = {n: 180 * n - cum[n] for n in (40, 41, 42)}
-    assert abs(leads[40] - 6919.3) < 1.0
-    assert abs(leads[41] - 7096.2) < 1.0
-    assert abs(leads[42] - 7273.1) < 1.0
+    assert abs(leads[40] - 6851.0) < 1.0
+    assert abs(leads[41] - 7027.9) < 1.0
+    assert abs(leads[42] - 7204.7) < 1.0
     assert leads[41] < 7200 < leads[42]  # 上限仍为约 41 块
-    # 旧模型值与修正模型不符（差约 74 秒）：
-    assert abs(leads[41] - 7170.6) > 50
 
 
 # ------------------------------------------- D2-17 Monte Carlo 全量重跑

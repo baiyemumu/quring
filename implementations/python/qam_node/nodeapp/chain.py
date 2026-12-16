@@ -394,16 +394,24 @@ class ChainState:
         if parent_hash is not None:
             parent = self._records[parent_hash]
             stamps = []
+            targets = []
             cur: _Record | None = parent
             while cur is not None and len(stamps) < 61:
                 stamps.append(cur.block.header.timestamp)
+                if len(targets) < 60:
+                    targets.append(cur.block.header.target)
                 cur = self._records.get(cur.parent_hash)
             stamps.reverse()  # 最旧在前，共 61 个（h-61..h-1）
+            targets.reverse()  # 窗口 60 块 target（h-60..h-1），F322
             solve_times = [stamps[i + 1] - stamps[i] for i in range(60)]
-            return lwma_target(solve_times, parent.block.header.target)
+            return lwma_target(
+                solve_times, parent.block.header.target, targets)
         stamps = [b.header.timestamp for b in self.blocks[height - 61:height]]
         solve_times = [stamps[i + 1] - stamps[i] for i in range(60)]
-        return lwma_target(solve_times, self.blocks[height - 1].header.target)
+        targets = [b.header.target
+                   for b in self.blocks[height - 60:height]]
+        return lwma_target(
+            solve_times, self.blocks[height - 1].header.target, targets)
 
     def ancestor_timestamps(
             self, parent_hash: bytes | None = None) -> tuple[int, ...]:

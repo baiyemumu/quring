@@ -1,7 +1,9 @@
 # Quring official fingerprints
 
 This page records the public identity constants of **Quring**
-(量子图灵, ticker **QUR**) for the v7.24 public-review release.
+(量子图灵, ticker **QUR**) for the public-review release, updated
+2026-12-16 for design draft v7.25 (F322/F323) on top of the v7.24
+release tree.
 The historical engineering codename inside the protocol strings is
 **QAM**; those strings are part of the protocol fingerprint and do
 not change with the public name.
@@ -51,17 +53,25 @@ OP_BIND
 
 Design draft SHA-256: `68d8509a69a98e43833419f9eab0287ed94fe739bb94a27ad6c99583d7497518`
 
-SHA256SUMS SHA-256: `5c435681530c40af411fef85c70dedc645bbe2a933768ef166a0fa1ef43e5e5a`
+(The line above is the v7.24 draft, kept because the OpenTimestamps
+proof below attests that file. The current draft is v7.25:)
 
-Design draft OpenTimestamps proof SHA-256: `49f8a5436931a4e0ed9d5b944cecb3d1e43cc5c04ac7921f9542b43f0b01f9ec`
+Design draft v7.25 SHA-256: `64db2616d3782f4edbc67f7e323e08b5683de66457afae117bd09841033ed264`
 
-SHA256SUMS OpenTimestamps proof SHA-256: `bedd6bd6ce04a3ed9775a6263a24637ea4ad1d56988ecb64ef69442d6d7ac4e5`
+SHA256SUMS SHA-256: `aa8cfedbb50bbaeec97554d72b5d3453f44e67db09a2c022f370225a10a63e84`
+
+Design draft OpenTimestamps proof SHA-256: `e49e18f37939a93fe65b9b325a097306eb74fc993a288acaab57ca422726d080`
+
+SHA256SUMS OpenTimestamps proof SHA-256: `ee72491beeddc806240afc32e3dd8a706074460d3d241152365678c429ea3d50`
 
 The OpenTimestamps proofs in this directory were submitted to the
-public calendars on 2026-12-14. A fresh proof carries calendar
-attestations and is pending Bitcoin confirmation; run `ots upgrade`
-on the proof later to complete it, then `ots verify` against the
-file. Base64 copies (`.ots.b64`) are provided for transports that
+public calendars on 2026-12-14 and have since been upgraded with
+Bitcoin attestation confirmed (block 980149); the recorded proof
+hashes above are for the upgraded proofs. They attest the v7.24
+design draft and the previous `SHA256SUMS` manifest. The v7.25 draft
+and the current manifest are recorded by hash on this page and in
+git history; their own OpenTimestamps proofs have not been submitted
+yet. Base64 copies (`.ots.b64`) are provided for transports that
 only carry text.
 
 ## How to verify this tree

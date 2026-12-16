@@ -2,7 +2,7 @@
 
 向量来源：草案附录 A.5（LWMA 初始窗口向量）与 §1.4 公式、§14.3 钳制拉偏
 重算表（S-C：59×30 秒 + 1×180 秒 → 共识 t_avg = 34 秒）；原始计算见
-``internal computation script (not included)``（F141 一节：h=61 t_avg=15、target=2^223，
+``qam-v7/v79-compute.py``（F141 一节：h=61 t_avg=15、target=2^223，
 稳态 30 秒不变、全 180 秒翻倍、全 1 秒减半）。
 
 全程整数运算断言方法：AST 检查——解析 ``lwma.py`` /
@@ -55,23 +55,36 @@ def test_all_1s_halves_with_clamp():
     assert (T_INIT * 1) // 30 < T_INIT // 2  # 无钳制时的 raw 在下界之下，对照用
 
 
-def test_sc_single_block_clamped_to_180_gives_tavg_34():
-    """S-C（§14.3）：59×30 秒 + 最新块 180 秒 → 共识 t_avg=34 秒。
+def test_sc_single_block_clamped_to_180():
+    """S-C（§14.3）：59×30 秒 + 最新块 180 秒（F322 单次 floor）。
 
-    (1770×30 + 60×180)//1830 = 63900//1830 = 34；target = floor(2^224×34/30)，
+    Σ(i·s_i) = 1770×30 + 60×180 = 63900；窗口 target 全 T_INIT 时
+    avg_target = T_INIT，raw = floor(T_INIT×63900/(1830×30))，
     该值在钳制区间 [2^223, 2^225] 内，钳制未触发。
     """
-    assert lwma_target([30] * 59 + [180], T_INIT) == (T_INIT * 34) // 30
-    assert 2**223 < (T_INIT * 34) // 30 < 2**225
+    expected = (T_INIT * 63900) // (1830 * 30)
+    assert lwma_target([30] * 59 + [180], T_INIT) == expected
+    assert 2**223 < expected < 2**225
+
+
+def test_mean_target_divergence_from_prev_scaling():
+    """F322 分叉点：窗口 target 全 2^224、prev=2^225、s_i 全 30 秒。
+
+    新公式 raw = avg_target = 2^224，钳制区间 [2^224, 2^226]，
+    target_new = 2^224；旧公式（缩放 prev）得 2^225。
+    """
+    got = lwma_target([30] * 60, 2**225, [2**224] * 60)
+    assert got == 2**224
 
 
 def test_order_oldest_first_newest_last():
     """顺序：solve_times[0] 最旧（权重 1）、solve_times[59] 最新（权重 60）。
 
-    180 秒放最旧（权重 1）时 t_avg = (180 + 30×1829)//1830 = 30，
-    target 不变；放最新（权重 60）时 t_avg = 34（见上条）。
+    180 秒放最旧（权重 1）时 Σ(i·s_i) = 180 + 30×1829 = 55050，
+    raw = floor(T_INIT×55050/(1830×30))（F322 单次 floor，不再恰
+    等于 T_INIT）；放最新（权重 60）时 Σ = 63900，raw 更大。
     """
-    assert lwma_target([180] + [30] * 59, T_INIT) == 2**224
+    assert lwma_target([180] + [30] * 59, T_INIT) == (T_INIT * 55050) // (1830 * 30)
     assert lwma_target([30] * 59 + [180], T_INIT) != 2**224
 
 

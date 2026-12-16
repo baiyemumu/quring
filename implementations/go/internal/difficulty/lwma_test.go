@@ -96,8 +96,9 @@ func TestSCSingleBlockClampedTo180GivesTAvg34(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := new(big.Int).Mul(tInit, big.NewInt(34))
-	want.Quo(want, big.NewInt(30))
+	// F322 single floor: floor(avg_target*63900/(1830*30)), avg = tInit.
+	want := new(big.Int).Mul(tInit, big.NewInt(63900))
+	want.Quo(want, big.NewInt(1830*30))
 	assertBigEqual(t, got, want, "S-C target")
 	if got.Cmp(new(big.Int).Lsh(big.NewInt(1), 223)) <= 0 || got.Cmp(new(big.Int).Lsh(big.NewInt(1), 225)) >= 0 {
 		t.Fatalf("S-C target %s outside (2^223, 2^225)", got.String())
@@ -105,12 +106,15 @@ func TestSCSingleBlockClampedTo180GivesTAvg34(t *testing.T) {
 }
 
 func TestOrderOldestFirstNewestLast(t *testing.T) {
-	// 180 s oldest (weight 1): t_avg = (180 + 30*1829)//1830 = 30, unchanged.
+	// 180 s oldest (weight 1): sum(i*s_i) = 55050, F322 single floor
+	// gives floor(tInit*55050/(1830*30)), no longer exactly tInit.
 	got, err := LWMATarget(append([]int64{180}, repeatInt64(30, 59)...), tInit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertBigEqual(t, got, tInit, "180s oldest")
+	wantOldest := new(big.Int).Mul(tInit, big.NewInt(55050))
+	wantOldest.Quo(wantOldest, big.NewInt(1830*30))
+	assertBigEqual(t, got, wantOldest, "180s oldest")
 	// 180 s newest (weight 60): t_avg=34, target moves.
 	got2, err := LWMATarget(append(repeatInt64(30, 59), 180), tInit)
 	if err != nil {
@@ -119,6 +123,21 @@ func TestOrderOldestFirstNewestLast(t *testing.T) {
 	if got2.Cmp(tInit) == 0 {
 		t.Fatal("180s newest: target unchanged, want it to move")
 	}
+}
+
+func TestMeanTargetDivergenceFromPrevScaling(t *testing.T) {
+	// F322 divergence point: window targets all 2^224, prev 2^225,
+	// solve times all 30 s -> raw = avg_target = 2^224 (old rule: 2^225).
+	windowTargets := make([]*big.Int, 60)
+	for i := range windowTargets {
+		windowTargets[i] = tInit
+	}
+	prev := new(big.Int).Lsh(big.NewInt(1), 225)
+	got, err := LWMATargetWindow(repeatInt64(30, 60), windowTargets, prev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBigEqual(t, got, tInit, "F322 divergence")
 }
 
 func TestClampBounds(t *testing.T) {
@@ -211,7 +230,9 @@ func TestInvalidInputsRejected(t *testing.T) {
 	}
 }
 
-// TestF292ClimbToCap reproduces draft v7.16 §1.4 (F292) exactly:
+// TestF292ClimbToCap reproduces the PRE-F322 simulation climb
+// (draft v7.16 §1.4 F292, simulation-side step; F322 consensus climb
+// reaches cap at update 32, see Python D2-15):
 // claimed +180 s per block on a window starting at all-30 s gives
 // t_avg 34/39/44/49/53/58/62, ratios t_avg/30 = 1.13/1.30/1.47/1.63/
 // 1.77/1.93, the 7th block ratio 2.07 hits the x2 clamp and the target

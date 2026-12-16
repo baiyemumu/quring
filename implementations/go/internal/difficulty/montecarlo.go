@@ -29,7 +29,7 @@
 // was introduced.
 //
 // The LWMA step used here is the same integer step as lwma.go
-// (stepFromTAvg); only the t_avg input comes from continuous (float64)
+// (pre-F322 step, see lwmaStepFromTAvg); only the t_avg input is float64
 // solve times, exactly as Python's simulate.lwma_tavg does. Chain time
 // is float64 seconds; on-chain timestamps are whole seconds, so each
 // block differs by < 1 s — no effect on distribution conclusions
@@ -230,10 +230,30 @@ func lwmaTAvgFloat(solveTimes []float64) int64 {
 	return int64(math.Floor(total / WeightSum))
 }
 
-// lwmaStepFromTAvg is simulate.lwma_step_from_tavg — the same integer
-// step as consensus stepFromTAvg.
+// lwmaStepFromTAvg is simulate.lwma_step_from_tavg — the PRE-F322
+// consensus step (scale prev target by floored t_avg), kept simulation-
+// only so the recorded Monte Carlo results stay reproducible. Consensus
+// moved to the F322 mean-target single-floor form (lwma.go); S-A/S-B/S-C
+// Monte Carlo must be re-run under the new rule before these simulation
+// numbers are cited again (draft v7.25 F322 todo).
 func lwmaStepFromTAvg(tAvg int64, prevTarget *big.Int) *big.Int {
-	return stepFromTAvg(tAvg, prevTarget)
+	raw := new(big.Int).Mul(prevTarget, big.NewInt(tAvg))
+	raw.Quo(raw, big.NewInt(BlockTimeTargetSeconds))
+	lo := new(big.Int).Quo(prevTarget, big.NewInt(2))
+	if lo.Sign() < 1 {
+		lo.SetInt64(1)
+	}
+	hi := new(big.Int).Mul(prevTarget, big.NewInt(2))
+	n := raw
+	if n.Cmp(lo) < 0 {
+		n = lo
+	} else if n.Cmp(hi) > 0 {
+		n = hi
+	}
+	if n.Cmp(TargetMax) > 0 {
+		n = copyBig(TargetMax)
+	}
+	return n
 }
 
 // intDivToFloat64 returns float64(num/den) correctly rounded: the exact

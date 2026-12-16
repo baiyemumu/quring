@@ -14,6 +14,8 @@
 
 [English README](README.md) · [中文摘要](ABSTRACT.zh-CN.md) ·
 [English abstract](ABSTRACT.md) · [评审问题](REVIEW-QUESTIONS.md) ·
+[设计草案 v7.25](docs/design/qac-pow-gpu-design-v7.25-draft.md) ·
+[先驱者荣誉墙](PIONEERS.md) · [致谢名单](ACKNOWLEDGEMENTS.md) ·
 [官方指纹](docs/provenance/FINGERPRINTS.md)
 
 ## 官方来源与防假冒声明
@@ -32,6 +34,17 @@ OpenTimestamps 证明核对发布包，并通过你信任的渠道把清单哈�
 公开名称是 **Quring（量子图灵）**，ticker 是 **QUR**。`QAM` 只是历史工程
 代号，保留在协议域分隔字符串（例如 `QAM/v7/...`）、包名和设计草案中。
 这些内部字符串是协议指纹的一部分，改名时故意不动；它们不是另一种币。
+
+## 评审进展（2026-12-16）
+
+现行设计草案是 [v7.25](docs/design/qac-pow-gpu-design-v7.25-draft.md)，
+公开评审首轮修法版：首位外部实质评审者 **hypothesis-next** 定位了 LWMA
+难度摆动的根因（缩放前一目标会重复施加同一窗口已经造成的修正）并给出
+mean-target 改法，经项目自有 harness 复现成立后采纳为 **F322**；先驱者
+体系（评审者/先驱者/运营者——荣誉与话语权，无币、无份额、无挖矿特权）
+以 **F323** 入草案。见[先驱者荣誉墙](PIONEERS.md)与
+[致谢名单](ACKNOWLEDGEMENTS.md)。诚实口径不变：整链仍判未证明，仍无币、
+无预售，不承诺任何收益。
 
 ## Quring 是什么
 
@@ -76,7 +89,7 @@ Quring 使用标准化算法，不自创签名方案。评审问题不是原语�
 
 | 项目 | 签名路线 | 快照时共识/已交付状态 | 发射/公平性 | 快照时审计/形式化证据 |
 |---|---|---|---|---|
-| **Quring (QUR)** | ML-DSA-65 + SLH-DSA-SHAKE-192s，预承诺双钥默认 | Ethash PoW 设计；仅本地 regtest/简单测试网；**无公开测试网/主网** | 设计上 0% 自留、无预挖；尚未执行 | 自审与 Tamarin 子模型/分解引理；**独立评审 0 人、无付费审计、A-2 未通过** |
+| **Quring (QUR)** | ML-DSA-65 + SLH-DSA-SHAKE-192s，预承诺双钥默认 | Ethash PoW 设计；仅本地 regtest/简单测试网；**无公开测试网/主网** | 设计上 0% 自留、无预挖；尚未执行 | 自审与 Tamarin 子模型/分解引理；**独立评审 1 人（2026-12-15 首位实质评审）、无付费审计、A-2 未通过** |
 | QRL | v1 用 XMSS；Zond 转 ML-DSA-87 | RandomX PoW 主网自 2018 年；快照研究观察约 0.024 TPS | ICO 与创世分配 | 多次第三方审计；未发现公开形式化验证 |
 | Mochimo | WOTS+ | GPU PoW 于 2026-10-11 结束；转 PoS，快照时代码/验证者未公开 | 无 ICO，但有创世 instamine | 早期 WOTS 评审；未发现形式化验证 |
 | Abelian | 自研格构造，非 FIPS 原版 | PoW 主网自 2022 年；双算法挖矿 | 快照研究称创世预挖约 9.14% | 未发现核心 PQ 环构造的公开第三方审计 |
@@ -134,16 +147,18 @@ flowchart LR
 
 ## 尚未证明的内容
 
-- 整链判定**未证明抗量子**。尚无独立密码分析、无付费独立审计，
-  **独立评审者 0 人**。
+- 整链判定**未证明抗量子**。尚无独立密码分析、无付费独立审计；首位
+  外部实质评审者于 2026-12-15 到来（见上「评审进展」），这是开始，
+  不是审计。
 - 无公开测试网、公开种子、域名、独立运营者、官方创世、主网或创世日期。
 - ML-DSA 被攻破后，未承诺 `0x01` 资金无法安全迁移；R-FREEZE 会在
   `H_end` 后冻结。评审者应质疑这是否是最不坏的规则。
 - L3 快速通道 quorum 由参考客户端/公开评审流程执行，不由链上共识强制。
 - 发布密钥持有人分离为 0/2。双签只能阻止单钥单独行动，不能阻止同一人
   持有两把钥匙。
-- LWMA 难度在大算力阶跃下有未解的极限环/振荡问题；参数冻结，不靠调参
-  掩盖。
+- LWMA 难度：评审发现的极限环/振荡根因已由 v7.25 mean-target 公式
+  （F322，仿真复现成立）在纸面修复；但 S-A/S-C Monte Carlo 须以新规则
+  重跑，假时间戳问题不由此解决，测试网实测仍欠。
 - Go 是库/协议实现，不是完整可运行节点。Python↔Go P2P 同步、公网/NAT、
   敌对对等节点压力、长稳运行、测试网真实难度挖矿均未验证。
 - 生产钱包已在本地实现，但助记词 KDF 参数仍须草案澄清与收尾测试。
@@ -294,7 +309,9 @@ ABSTRACT.md / ABSTRACT.zh-CN.md    英文与中文摘要
 REVIEW-QUESTIONS.md                最高价值开放问题
 SHA256SUMS                         发布文件哈希
 scripts/verify-release.py          仅标准库的发布包核对脚本
-docs/design/                       设计草案 v7.24（中文）
+ACKNOWLEDGEMENTS.md / PIONEERS.md  创世致谢名单 / 先驱者荣誉墙
+docs/design/                       设计草案 v7.24 与 v7.25（中文）
+docs/difficulty-review6-*           F322 复现报告、结果与仿真脚本
 docs/review-package-v7.24.md       评审包索引与状态
 docs/formal/                       H6 人工论证、模型、证明状态
 docs/provenance/                   指纹与 OpenTimestamps 证明

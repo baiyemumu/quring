@@ -16,6 +16,8 @@
 
 [中文 README](README.zh-CN.md) · [English abstract](ABSTRACT.md) ·
 [中文摘要](ABSTRACT.zh-CN.md) · [Review questions](REVIEW-QUESTIONS.md) ·
+[Design draft v7.25](docs/design/qac-pow-gpu-design-v7.25-draft.md) ·
+[Pioneers](PIONEERS.md) · [Acknowledgements](ACKNOWLEDGEMENTS.md) ·
 [Official fingerprints](docs/provenance/FINGERPRINTS.md)
 
 ## Official-source and anti-scam statement
@@ -39,6 +41,22 @@ historical engineering codename retained inside protocol domain strings
 (for example `QAM/v7/...`), package names, and the design draft. Those
 internal strings are part of the protocol fingerprints and are deliberately
 unchanged by the rename; they do not denote a separate coin.
+
+## Review progress (2026-12-16)
+
+The current design draft is
+[v7.25](docs/design/qac-pow-gpu-design-v7.25-draft.md) (Chinese), the first
+revision from public review: the first external substantive reviewer,
+**hypothesis-next**, located the root cause of the LWMA difficulty swing
+(scaling the previous target re-applies corrections the same window already
+caused) and proposed the mean-target fix; it was reproduced in the project's
+own harness and adopted as **F322**, and the pioneer system (reviewers /
+pioneers / operators — standing and a voice, no coins, no allocation, no
+mining privilege) entered the draft as **F323**. See the
+[pioneer honour wall](PIONEERS.md) and
+[acknowledgements](ACKNOWLEDGEMENTS.md). This changes none of the honest
+status above: the whole chain is still judged not proven, there is still no
+coin and no presale, and nothing here promises returns.
 
 ## What Quring is
 
@@ -101,7 +119,7 @@ Quring's row is design/review status, not a launched network.
 
 | Project | Signature approach | Consensus / delivered status at snapshot | Launch / fairness notes | Audit / formal evidence at snapshot |
 |---|---|---|---|---|
-| **Quring (QUR)** | ML-DSA-65 + SLH-DSA-SHAKE-192s, pre-committed dual-key default | Ethash PoW design; local regtest/simple testnet only; **no public testnet/mainnet** | 0% founder retention and no premine by design; not yet executed | Self-review and Tamarin submodels/decomposed lemmas; **0 independent reviewers, no paid audit, A-2 not passed** |
+| **Quring (QUR)** | ML-DSA-65 + SLH-DSA-SHAKE-192s, pre-committed dual-key default | Ethash PoW design; local regtest/simple testnet only; **no public testnet/mainnet** | 0% founder retention and no premine by design; not yet executed | Self-review and Tamarin submodels/decomposed lemmas; **1 independent reviewer (first substantive review 2026-12-15), no paid audit, A-2 not passed** |
 | QRL | XMSS on v1; Zond moving to ML-DSA-87 | RandomX PoW mainnet since 2018; about 0.024 TPS observed in snapshot research | ICO and genesis allocation | Multiple third-party audits; no public formal verification found |
 | Mochimo | WOTS+ | GPU PoW ended 2026-10-11; moved to PoS with code/validators not public at snapshot | No ICO, but genesis instamine | Early WOTS review; no formal verification found |
 | Abelian | Custom lattice construction, not FIPS originals | PoW mainnet since 2022; dual-algorithm mining | Genesis premine about 9.14% in snapshot research | No public third-party audit of core PQ ring construction found |
@@ -168,8 +186,9 @@ flowchart LR
 ## What is not proven
 
 - The whole chain is judged **not proven quantum-resistant**. There has
-  been no independent cryptanalysis, no paid independent audit, and
-  **0 independent reviewers** so far.
+  been no independent cryptanalysis and no paid independent audit; the
+  first external substantive reviewer arrived on 2026-12-15 (see Review
+  progress above), which is a start, not an audit.
 - No public testnet, public seeds, domains, independent operators, official
   genesis, mainnet, or genesis date exists.
 - Uncommitted `0x01` funds cannot be migrated safely after an ML-DSA break;
@@ -179,8 +198,11 @@ flowchart LR
   process, not by on-chain consensus.
 - Release-key holder separation is 0/2. Dual signatures stop one key acting
   alone, not one party holding both keys.
-- LWMA difficulty has an unresolved limit-cycle/oscillation problem under a
-  large hashrate step; parameters are frozen rather than tuned to hide it.
+- LWMA difficulty: the limit-cycle/oscillation root cause found in review
+  is fixed on paper by the v7.25 mean-target formula (F322, reproduced in
+  simulation), but the S-A/S-C Monte Carlo suites still have to be re-run
+  under the new rule, fake-timestamp pressure is not solved by it, and
+  testnet measurement is still owed.
 - Go is a library/protocol implementation, not a complete runnable node.
   Python↔Go P2P chain synchronisation, public-network/NAT behaviour,
   hostile-peer pressure, long-run stability, and testnet real-difficulty
@@ -359,7 +381,9 @@ ABSTRACT.md / ABSTRACT.zh-CN.md    English and Chinese abstracts
 REVIEW-QUESTIONS.md                highest-value open questions
 SHA256SUMS                         release file hashes
 scripts/verify-release.py          stdlib-only release verifier
-docs/design/                       design draft v7.24 (Chinese)
+ACKNOWLEDGEMENTS.md / PIONEERS.md  genesis acknowledgements / honour wall
+docs/design/                       design drafts v7.24 and v7.25 (Chinese)
+docs/difficulty-review6-*           F322 reproduction report, results, sim
 docs/review-package-v7.24.md       review-package index and status
 docs/formal/                       H6 human argument, models, proof status
 docs/provenance/                   fingerprints and OpenTimestamps proofs
