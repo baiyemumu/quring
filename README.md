@@ -68,7 +68,10 @@ quantum-resistant)**.
   keys. The wallet default is a pre-committed dual-key address (`0x04`)
   that commits to both algorithms at address-creation time, so a break of
   either algorithm alone should not expose funds held there.
-- **Mining:** Ethash, unchanged, GPU-mineable on V100-class hardware.
+- **Mining:** Ethash, unchanged — **any GPU can mine** (NVIDIA or AMD,
+  gaming or datacenter cards), as long as its VRAM holds the DAG.
+  There is no hardware whitelist; the V100 figures in this repo are
+  only the founder's local calibration anchor, not a requirement.
   Grover's algorithm gives a quadratic speedup against proof of work; there
   is no protocol-level mitigation for that in this design, and this README
   does not claim otherwise.
@@ -79,6 +82,19 @@ quantum-resistant)**.
   model, initial reward 2.5 QUR/block, halving every 4,200,000 blocks,
   total supply **20,999,996.954 QUR** (3.046 QUR short of 21M), default P2P
   port **31415**.
+- **Which GPUs? All of them.** Ethash hashrate is mostly VRAM
+  bandwidth. The only hard gate is VRAM: the DAG starts at about
+  1 GiB (epoch 0) and grows about 8 MiB per epoch (30,000 blocks,
+  ~10.4 days at 30 s/block), ~280 MiB/year — reaching 4 GiB in
+  ~11 years and 8 GiB in ~25.6 years. At genesis, cards with 3 GiB+
+  VRAM can mine and 4 GiB+ is comfortable. Estimated Ethash
+  hashrates from public benchmarks (hashrate.no / WhatToMine,
+  checked 2026-12-16; tuned values, **estimates — not measured on
+  this chain**): RTX 4090 ~125, RTX 3090 ~120, RTX 3080 ~99,
+  RTX 4080 ~87, RTX 4070 ~62, RTX 3070 ~62, RX 6800 XT ~62 MH/s.
+  The founder's V100 measured 34.5–34.7 MH/s per card locally
+  (unoptimized kernel) — one RTX 3080 is roughly three of those
+  cards, so the founder has no hardware edge under fair launch.
 - **Throughput cost, stated plainly:** a dual-signature transaction is
   about 21.7 KB, so the dual-key default gives roughly 3.07 TPS
   (about 264,960 tx/day), versus about 12.35 TPS for hot single-signature.

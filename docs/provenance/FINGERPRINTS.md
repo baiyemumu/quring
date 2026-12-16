@@ -2,7 +2,7 @@
 
 This page records the public identity constants of **Quring**
 (量子图灵, ticker **QUR**) for the public-review release, updated
-2026-12-16 for design draft v7.25 (F322/F323) on top of the v7.24
+2026-12-16 for design draft v7.26 (F324 all-GPU mining wording) on top of the v7.25 (F322/F323) / v7.24
 release tree.
 The historical engineering codename inside the protocol strings is
 **QAM**; those strings are part of the protocol fingerprint and do
@@ -54,11 +54,13 @@ OP_BIND
 Design draft SHA-256: `68d8509a69a98e43833419f9eab0287ed94fe739bb94a27ad6c99583d7497518`
 
 (The line above is the v7.24 draft, kept because the OpenTimestamps
-proof below attests that file. The current draft is v7.25:)
+proof below attests that file. The current draft is v7.26:)
 
 Design draft v7.25 SHA-256: `64db2616d3782f4edbc67f7e323e08b5683de66457afae117bd09841033ed264`
 
-SHA256SUMS SHA-256: `aa8cfedbb50bbaeec97554d72b5d3453f44e67db09a2c022f370225a10a63e84`
+Design draft v7.26 SHA-256: `504a4793644ac6817f99a10c20c89f6ed6d565a795b829b4407c859d8b393773`
+
+SHA256SUMS SHA-256: `f08883fffdb6f8a018cbb791522cea07118121b192059b7d19d05af621b7ee83`
 
 Design draft OpenTimestamps proof SHA-256: `e49e18f37939a93fe65b9b325a097306eb74fc993a288acaab57ca422726d080`
 
@@ -68,7 +70,7 @@ The OpenTimestamps proofs in this directory were submitted to the
 public calendars on 2026-12-14 and have since been upgraded with
 Bitcoin attestation confirmed (block 980149); the recorded proof
 hashes above are for the upgraded proofs. They attest the v7.24
-design draft and the previous `SHA256SUMS` manifest. The v7.25 draft
+design draft and the previous `SHA256SUMS` manifest. The v7.25/v7.26 drafts
 and the current manifest are recorded by hash on this page and in
 git history; their own OpenTimestamps proofs have not been submitted
 yet. Base64 copies (`.ots.b64`) are provided for transports that
