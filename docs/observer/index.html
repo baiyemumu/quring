@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quring 测试网观察面板</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0f14;color:#e6edf3;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;padding:20px;max-width:1000px;margin:0 auto}
+h1{font-size:24px}.sub{color:#8b98a5;font-size:13px;margin:6px 0 16px;line-height:1.8}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px}
+.card{background:#12181f;border:1px solid #212b36;border-radius:10px;padding:14px}
+.k{color:#8b98a5;font-size:12px;margin-bottom:6px}.v{font-size:24px;font-weight:600}
+.small{font-size:13px;font-family:ui-monospace,monospace;word-break:break-all}
+table{width:100%;border-collapse:collapse;background:#12181f;border:1px solid #212b36;border-radius:10px;overflow:hidden}
+th,td{padding:9px 12px;font-size:13px;text-align:left;border-bottom:1px solid #1a222c}
+th{color:#8b98a5}.hash{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all}
+.dl{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+.dl a{background:#238636;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600}
+.dl a.alt{background:#212b36}
+.warn{background:#2a2114;border:1px solid #5a451f;border-radius:10px;padding:14px;line-height:1.9;font-size:14px;margin-bottom:16px}
+.foot{color:#5b6a77;font-size:12px;margin-top:18px;line-height:1.8}
+</style></head><body>
+<h1>⛏ Quring（量子图灵）测试网观察面板</h1>
+<div class="sub">不用装任何东西，先看全网在跑什么。想挖矿再下载一键包，双击启动。<br>
+<span id="fresh">数据载入中…</span></div>
+<div class="warn">⚠️ 这是<b>公开测试网</b>：测试币<b>无价值</b>、不能买卖、没有主网。整套设计仍<b>未证明</b>（UNPROVEN）。0% 预挖，创始人与所有人同规则挖矿。</div>
+<div class="grid">
+<div class="card"><div class="k">区块高度</div><div class="v" id="height">—</div></div>
+<div class="card"><div class="k">距下一块预计</div><div class="v" id="countdown">—</div></div>
+<div class="card"><div class="k">平均出块间隔</div><div class="v" id="interval">—</div></div>
+<div class="card"><div class="k">全网算力估算</div><div class="v" id="hashrate">—</div></div>
+<div class="card"><div class="k">每块奖励</div><div class="v">2.5 QUR</div></div>
+<div class="card"><div class="k">连接节点 peers（种子视角）</div><div class="v" id="peers">—</div></div>
+</div>
+<div class="dl">
+<a href="https://github.com/baiyemumu/quring/releases">⬇ 一键挖矿包（Linux 已备好，Win/Mac 构建中）</a>
+<a class="alt" href="https://github.com/baiyemumu/quring">查看开源代码</a>
+</div>
+<h2 style="font-size:16px;margin:14px 0 10px">最近区块</h2>
+<table><thead><tr><th>高度</th><th>哈希</th><th>时间 (UTC)</th><th>交易数</th></tr></thead>
+<tbody id="blocks"><tr><td colspan="4">等待数据…</td></tr></tbody></table>
+<div class="foot">种子节点 <span class="small">35.208.250.239:31415</span> · chain_id <span class="small">3466b0fe</span>（测试网）<br>
+本页只读展示公开链数据，不托管任何资金、不收款。算力为按出块间隔的估算值。</div>
+<script>
+let snap=null;
+// 数据源优先级: ?stats=<url> 参数 > 页面注入的 __STATS_URL__ > 同目录 stats.json
+// GitHub Pages 是静态托管,stats.json 不会自动更新;上线时把 __STATS_URL__
+// 指向种子机只读 stats 服务(见 serve_stats.py),页面才有实时数据。
+const STATS_URL=new URLSearchParams(location.search).get("stats")
+  ||window.__STATS_URL__||"stats.json";
+async function load(){
+  try{const r=await fetch(STATS_URL+(STATS_URL.includes("?")?"&":"?")+"t="+Date.now());
+    if(!r.ok)throw 0;snap=await r.json();}
+  catch(e){snap=window.__SNAPSHOT__||snap;}
+  render();
+}
+function render(){
+  if(!snap){document.getElementById("fresh").textContent="暂无数据快照（stats.json 未生成）";return;}
+  const $=id=>document.getElementById(id);
+  $("height").textContent=snap.height;
+  $("peers").textContent=snap.peers??"—";
+  $("interval").textContent=snap.avg_interval_s?snap.avg_interval_s.toFixed(1)+" 秒":"—";
+  $("hashrate").textContent=snap.network_hashrate_mhs!=null?snap.network_hashrate_mhs.toFixed(1)+" MH/s":"—";
+  const ageS=Math.floor(Date.now()/1000)-snap.generated_at;
+  $("fresh").textContent="数据更新于 "+new Date(snap.generated_at*1000).toLocaleString()
+    +"（UTC "+new Date(snap.generated_at*1000).toISOString().slice(0,19)+"）"
+    +(ageS>600?" ⚠️ 数据已 "+Math.floor(ageS/60)+" 分钟未更新,种子 stats 服务可能停了":"");
+  $("blocks").innerHTML=(snap.blocks||[]).map(b=>"<tr><td>"+b.height+"</td><td class='hash'>"+b.hash+"</td><td>"+
+    new Date(b.timestamp*1000).toISOString().replace("T"," ").slice(0,19)+"</td><td>"+b.tx_count+"</td></tr>").join("");
+  tick();
+}
+function tick(){
+  if(!snap||!snap.blocks||!snap.blocks.length)return;
+  const last=snap.blocks[0].timestamp, target=snap.block_time_s||30;
+  const remain=Math.max(0,last+target-Math.floor(Date.now()/1000));
+  document.getElementById("countdown").textContent=remain>0?remain+" 秒":"随时出块…";
+}
+load();setInterval(load,15000);setInterval(tick,1000);
+</script></body></html>
