@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quring 节点面板</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0b0f14;color:#e6edf3;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;padding:20px;max-width:1100px;margin:0 auto}
+  h1{font-size:22px;margin-bottom:4px}
+  .sub{color:#8b98a5;font-size:13px;margin-bottom:16px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#f85149;margin-right:6px;vertical-align:middle}
+  .dot.on{background:#3fb950}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+  .card{background:#12181f;border:1px solid #212b36;border-radius:10px;padding:14px}
+  .card .k{color:#8b98a5;font-size:12px;margin-bottom:6px}
+  .card .v{font-size:22px;font-weight:600;word-break:break-all}
+  .card .v.small{font-size:13px;font-family:ui-monospace,monospace;font-weight:400}
+  h2{font-size:16px;margin:18px 0 10px}
+  table{width:100%;border-collapse:collapse;background:#12181f;border:1px solid #212b36;border-radius:10px;overflow:hidden}
+  th,td{padding:9px 12px;text-align:left;font-size:13px;border-bottom:1px solid #1a222c}
+  th{color:#8b98a5;font-weight:500}
+  td.hash{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all}
+  .seed{background:#0f1a14;border:1px solid #1d3a28;border-radius:10px;padding:14px;font-size:13px;line-height:1.9}
+  .seed code{font-family:ui-monospace,monospace;color:#7ee787;word-break:break-all}
+  #offline{display:none;background:#2a1416;border:1px solid #5a2126;border-radius:10px;padding:16px;margin-bottom:16px;line-height:1.9;font-size:14px}
+  #offline code{display:block;background:#0b0f14;padding:10px;border-radius:6px;font-family:ui-monospace,monospace;font-size:13px;margin-top:8px;overflow-x:auto;white-space:nowrap}
+  .foot{color:#5b6a77;font-size:12px;margin-top:18px;line-height:1.8}
+</style>
+</head>
+<body>
+<h1><span class="dot" id="dot"></span>Quring 节点面板</h1>
+<div class="sub" id="status">正在连接本地节点 RPC http://127.0.0.1:31416 …</div>
+
+<div id="offline">
+  ⚠️ 连不上本地节点。先启动节点（在仓库 implementations/python 目录下）：
+  <code>python -m qam_node --datadir ./qam-testnet-data --seed 35.208.250.239:31415</code>
+  挖矿再加 <code style="display:inline;padding:2px 6px">--mine --miner-address &lt;你的地址&gt;</code>。节点起来后面板会自动刷新。
+</div>
+
+<div class="grid">
+  <div class="card"><div class="k">网络</div><div class="v" id="network">—</div></div>
+  <div class="card"><div class="k">区块高度</div><div class="v" id="height">—</div></div>
+  <div class="card"><div class="k">连接节点 peers</div><div class="v" id="peers">—</div></div>
+  <div class="card"><div class="k">交易池 mempool</div><div class="v" id="mempool">—</div></div>
+  <div class="card"><div class="k">挖矿状态</div><div class="v" id="mining">—</div></div>
+  <div class="card"><div class="k">chain_id</div><div class="v small" id="chainid">—</div></div>
+  <div class="card"><div class="k">链尖 tip</div><div class="v small" id="tip">—</div></div>
+  <div class="card"><div class="k">累计工作量 chainwork</div><div class="v small" id="chainwork">—</div></div>
+</div>
+
+<h2>最近区块</h2>
+<table>
+  <thead><tr><th>高度</th><th>哈希</th><th>时间 (UTC)</th><th>交易数</th></tr></thead>
+  <tbody id="blocks"><tr><td colspan="4">等待节点数据…</td></tr></tbody>
+</table>
+
+<h2>公开测试网种子节点</h2>
+<div class="seed">
+  地址：<code>35.208.250.239:31415</code><br>
+  node_id：<code>29df30f40a28802fcc51dc9a1216c64e1308ed78d59e426a729a046883452237</code><br>
+  加入命令：<code>python -m qam_node --datadir ./qam-testnet-data --seed 35.208.250.239:31415</code>
+</div>
+
+<div class="foot">
+  Quring（量子图灵）公开测试网 · 测试币无价值 · 整套设计未证明（UNPROVEN）· 0% 预挖<br>
+  面板每 3 秒轮询本地 RPC，只读不发送任何交易。
+</div>
+
+<script>
+const RPC = "http://127.0.0.1:31416/";
+async function call(method, params) {
+  const r = await fetch(RPC, {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({method, params: params || {}})});
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j.result;
+}
+const $ = id => document.getElementById(id);
+async function refresh() {
+  try {
+    const info = await call("getinfo");
+    $("dot").className = "dot on";
+    $("offline").style.display = "none";
+    $("status").textContent = "已连接本地节点 · " + new Date().toLocaleTimeString() + " 更新";
+    $("network").textContent = info.network ?? "—";
+    $("height").textContent = info.height ?? "—";
+    $("peers").textContent = info.peers ?? "—";
+    $("mempool").textContent = info.mempool_size ?? info.mempool ?? "—";
+    $("mining").textContent = info.mining ? "⛏ 挖矿中" : "未挖矿";
+    $("chainid").textContent = info.chain_id_hex ?? info.chain_id ?? "—";
+    $("tip").textContent = info.tip_hash ?? info.tip ?? "—";
+    $("chainwork").textContent = info.chainwork ?? "—";
+    const rows = [];
+    for (let h = info.height; h >= Math.max(0, info.height - 9); h--) {
+      const b = await call("getblock", {height: h});
+      rows.push("<tr><td>" + b.height + "</td><td class='hash'>" + b.hash + "</td><td>" +
+        new Date(b.timestamp * 1000).toISOString().replace("T"," ").slice(0,19) +
+        "</td><td>" + b.tx_count + "</td></tr>");
+    }
+    $("blocks").innerHTML = rows.join("") || "<tr><td colspan='4'>暂无区块</td></tr>";
+  } catch (e) {
+    $("dot").className = "dot";
+    $("offline").style.display = "block";
+    $("status").textContent = "未连接本地节点（" + e.message + "）· 自动重试中";
+  }
+}
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

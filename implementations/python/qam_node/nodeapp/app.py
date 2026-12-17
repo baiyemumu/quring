@@ -21,6 +21,7 @@ from qam_node.nodeapp.miner import Miner
 from qam_node.nodeapp.peer import PeerManager
 from qam_node.nodeapp.rpc import RpcError, RpcServer
 from qam_node.nodeapp.settings import NodeSettings, parse_seed_entries
+from qam_node.nodeapp.work import WorkManager
 from qam_node.p2p.gossip import GossipNode, decode_tx_payload
 from qam_node.p2p.tls_transport import TLSIdentity
 
@@ -41,6 +42,7 @@ class NodeApp:
         self._stop = threading.Event()
         self.peers: PeerManager | None = None
         self.miner: Miner | None = None
+        self.work: WorkManager | None = None
         self.rpc: RpcServer | None = None
         self.gossip: GossipNode | None = None
 
@@ -104,7 +106,7 @@ class NodeApp:
         self.rpc = RpcServer(self.rpc_dispatch, s.rpc_host, s.rpc_port)
         self.rpc.start()
         s.rpc_port = self.rpc.port
-        if s.mining:
+        if s.mining_mode != "off":
             miner_pk, miner_sk = load_or_create_keypair(
                 s.datadir / "miner_key.json", "miner (TESTNET ONLY)")
             miner_slh_pk, miner_slh_sk = load_or_create_slh_keypair(
@@ -116,7 +118,15 @@ class NodeApp:
                 regtest_interval=s.regtest_block_interval_seconds,
                 on_mined=self._broadcast_block,
                 miner_slh_pk=miner_slh_pk, miner_slh_sk=miner_slh_sk)
-            self.miner.start()
+            if s.mining_mode in ("gpu", "both"):
+                self.work = WorkManager(
+                    self.chain, self.miner, mode=s.mining_mode,
+                    on_mined=self._broadcast_block)
+                log.info("GPU mining work service on "
+                         "(getmininginfo/getwork/submitwork, "
+                         "loopback RPC only, miner holds no keys)")
+            if s.mining_mode in ("cpu", "both"):
+                self.miner.start()
 
     def stop(self) -> None:
         self._stop.set()
@@ -191,8 +201,22 @@ class NodeApp:
             self.gossip.broadcast_transaction(tx)
 
     # -- RPC（合同：方法名/字段名不许改） -----------------------------------
-    def rpc_dispatch(self, method, params: dict):
+    def rpc_dispatch(self, method, params: dict, headers: dict | None = None):
         chain = self.chain
+        if method in ("getmininginfo", "getwork", "submitwork"):
+            # 浏览器网页带 Origin/Referer；原生矿工不带。堵住任意
+            # 网页经 CORS 打本机挖矿 RPC（dashboard 只读方法不受影响）。
+            headers = headers or {}
+            if "origin" in headers or "referer" in headers:
+                raise RpcError("mining RPC rejects browser-origin requests")
+            if self.work is None:
+                raise RpcError(
+                    "mining_not_configured: start node with --mine-gpu "
+                    "(or [mining] mode = \"gpu\")")
+            try:
+                return getattr(self.work, method)(params)
+            except ValueError as e:
+                raise RpcError(str(e)) from None
         if method == "getinfo":
             return {
                 "network": self.settings.network,
@@ -202,6 +226,7 @@ class NodeApp:
                 "tip_hash": chain.tip_hash.hex(),
                 "peers": self.peers.peer_count if self.peers else 0,
                 "mining": self.miner is not None,
+                "mining_mode": self.settings.mining_mode,
                 "mempool_size": len(chain.mempool),
                 "chainwork": str(chain.chainwork),
                 "side_blocks": chain.side_block_count,

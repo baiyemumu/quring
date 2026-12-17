@@ -26,13 +26,30 @@ class RpcServer:
             def log_message(self, fmt, *args):  # 不刷屏
                 log.debug("rpc %s", fmt % args)
 
+            def _cors(self):
+                # 本地面板（dashboard.html, file:// 打开）跨源读 RPC 需要。
+                # RPC 只绑 127.0.0.1，* 不扩大暴露面。
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Methods",
+                                 "POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers",
+                                 "Content-Type")
+
+            def do_OPTIONS(self):  # noqa: N802
+                self.send_response(204)
+                self._cors()
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
             def do_POST(self):  # noqa: N802 - http.server 命名
                 try:
                     length = int(self.headers.get("Content-Length", 0))
                     body = self.rfile.read(length) if length else b"{}"
                     req = json.loads(body or b"{}")
-                    result = outer.dispatch(req.get("method"),
-                                            req.get("params") or {})
+                    result = outer.dispatch(
+                        req.get("method"), req.get("params") or {},
+                        headers={k.lower(): v
+                                 for k, v in self.headers.items()})
                     payload = {"result": result}
                 except RpcError as e:
                     payload = {"error": str(e)}
@@ -42,6 +59,7 @@ class RpcServer:
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
+                self._cors()
                 self.end_headers()
                 self.wfile.write(data)
 

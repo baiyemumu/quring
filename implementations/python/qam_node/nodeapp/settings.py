@@ -90,6 +90,9 @@ class NodeSettings:
     # TOML 表形条目在 load_settings 里归一成字符串形存这里。
     seeds: list[str] = field(default_factory=list)
     mining: bool = False
+    # off | cpu | gpu | both。mining=True（旧开关）等价 cpu；
+    # gpu = 只开模板服务+挖矿 RPC，GPU 矿工独立进程找 nonce。
+    mining_mode: str = "off"
     miner_address: str | None = None
     miner_type: int = 1  # 收款输出类型 1、4 或 7（H_end 后不得为 1）
     # §15 发布公钥（SLH-DSA 48 B，hex；创世公告渠道公布，节点固定）。
@@ -167,6 +170,18 @@ class NodeSettings:
         if self.miner_type not in (1, 4, 7):
             raise ValueError(
                 f"miner_type must be 1, 4 or 7, got {self.miner_type}")
+        if self.mining_mode not in ("off", "cpu", "gpu", "both"):
+            raise ValueError(
+                f"mining_mode must be off/cpu/gpu/both, "
+                f"got {self.mining_mode!r}")
+        if self.mining and self.mining_mode == "off":
+            self.mining_mode = "cpu"
+        if self.mining_mode in ("gpu", "both") and self.rpc_host not in (
+                "127.0.0.1", "::1", "localhost"):
+            raise ValueError(
+                "gpu mining RPC is unauthenticated and must bind "
+                f"loopback, got rpc_host={self.rpc_host!r} "
+                "(use an SSH tunnel for a remote miner)")
         for name in ("release_main_pk_hex", "release_backup_pk_hex"):
             v = getattr(self, name)
             if v is not None and (len(v) != 96 or not _HEX_RE.match(v)):
@@ -507,6 +522,8 @@ def load_settings(config_path: str | Path | None = None,
             s.reorg_alert_depth = int(node["reorg_alert_depth"])
         if "enabled" in mining:
             s.mining = bool(mining["enabled"])
+        if "mode" in mining:
+            s.mining_mode = str(mining["mode"])
         if "miner_address" in mining:
             s.miner_address = str(mining["miner_address"]) or None
         if "miner_type" in mining:

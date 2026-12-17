@@ -308,6 +308,12 @@ no payment outputs and is not an official public-testnet genesis. RPC has
 no authentication and must stay on `127.0.0.1`. Node/miner private keys in
 a datadir are plaintext files with mode 600 and are **TESTNET ONLY**.
 
+Dashboard & GPU mining (testnet): open
+`implementations/python/qam_node/dashboard.html` in a browser while a node
+runs locally to watch height/peers/mining; start the node with `--mine-gpu`
+and run `implementations/python/tools/gpu-miner/qam-gpu-miner.py` to mine
+with an Ethash GPU (the miner holds no keys; the node builds templates).
+
 Go currently provides a library/protocol implementation and tests, not a
 complete runnable node binary:
 

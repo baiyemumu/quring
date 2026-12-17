@@ -40,7 +40,14 @@ def build_parser() -> argparse.ArgumentParser:
              "node_id=<64 hex> and/or spki_hex=<3948 hex> "
              "(pin mismatch disconnects, no accept-any fallback; "
              "unpinned seeds warn loudly)")
-    p.add_argument("--mine", action="store_true", default=None)
+    p.add_argument("--mine", action="store_true", default=None,
+                   help="CPU mining (legacy; = --mining-mode cpu)")
+    p.add_argument("--mine-gpu", action="store_true", default=None,
+                   help="GPU work service only: node builds templates, "
+                        "external GPU miner finds nonces via "
+                        "getwork/submitwork (holds no keys)")
+    p.add_argument("--mining-mode", default=None,
+                   choices=("off", "cpu", "gpu", "both"))
     p.add_argument("--miner-address", default=None)
     p.add_argument("--miner-type", type=int, default=None, choices=(1, 4, 7))
     p.add_argument("--release-main-pk-hex", default=None,
@@ -84,6 +91,8 @@ def main(argv: list[str] | None = None) -> int:
         "listen_host": args.listen_host,
         "seeds": args.seed,
         "mining": args.mine,
+        "mining_mode": args.mining_mode or ("gpu" if args.mine_gpu
+                                            else None),
         "miner_address": args.miner_address,
         "miner_type": args.miner_type,
         "rpc_port": args.rpc_port,
