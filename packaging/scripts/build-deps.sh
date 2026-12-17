@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Build liboqs, OpenSSL 3.5.10, oqs-provider, qam_tls_link, dag-gen
+# into $PKG/{lib,openssl,bin} + app/qam_node/p2p/_tls_c/qam_tls_link[.exe]
+# Runs on ubuntu-22.04 / windows-latest (Git Bash + MSVC env) / macos-14.
+set -euo pipefail
+PKG="${PKG:?}"; ROOT="$PWD"
+mkdir -p "$PKG/lib" "$PKG/openssl/bin" "$PKG/openssl/lib64/ossl-modules" "$PKG/bin" build
+EXE=""; SO="so"; [ "$RUNNER_OS" = "Windows" ] && { EXE=".exe"; SO="dll"; }
+[ "$RUNNER_OS" = "macOS" ] && SO="dylib"
+
+# ---- liboqs ----
+git clone -q --depth 1 -b "$LIBOQS_VER" https://github.com/open-quantum-safe/liboqs build/liboqs
+cmake -S build/liboqs -B build/liboqs/build -GNinja -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_SHARED_LIBS=ON -DOQS_BUILD_ONLY_LIB=ON \
+  -DCMAKE_INSTALL_PREFIX="$ROOT/build/oqs-install"
+cmake --build build/liboqs/build -j4
+cmake --install build/liboqs/build
+cp build/oqs-install/lib/liboqs*."$SO"* "$PKG/lib/" 2>/dev/null \
+  || cp build/oqs-install/bin/liboqs*."$SO" "$PKG/lib/"   # Windows DLL in bin/
+
+# ---- OpenSSL 3.5.10 (ML-DSA-65 + X25519MLKEM768 + RFC7250 RPK) ----
+curl -sL "https://www.openssl.org/source/openssl-$OPENSSL_VER.tar.gz" | tar xz -C build
+cd "build/openssl-$OPENSSL_VER"
+case "$RUNNER_OS" in
+  Windows) perl Configure VC-WIN64A --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
+  macOS)   ./Configure darwin64-arm64-cc --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
+  *)       ./Configure linux-x86_64 --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
+esac
+# Windows: nmake (MSVC); unix: make
+if [ "$RUNNER_OS" = "Windows" ]; then nmake -s && nmake -s install_sw; else make -s -j4 && make -s install_sw; fi
+cd "$ROOT"
+cp "build/ossl-install/bin/openssl$EXE" "$PKG/openssl/bin/"
+# Normalize lib dir name to lib64 on every platform (node code expects lib64/)
+for d in lib64 lib; do
+  [ -d "build/ossl-install/$d" ] && cp -a "build/ossl-install/$d"/libssl* "$PKG/openssl/lib64/" \
+    && cp -a "build/ossl-install/$d"/libcrypto* "$PKG/openssl/lib64/" && break
+done
+
+# ---- oqs-provider ----
+git clone -q --depth 1 -b "$OQSPROV_VER" https://github.com/open-quantum-safe/oqs-provider build/oqs-provider
+cmake -S build/oqs-provider -B build/oqs-provider/build -GNinja \
+  -DOPENSSL_ROOT_DIR="$ROOT/build/ossl-install" \
+  -Dliboqs_DIR="$ROOT/build/oqs-install/lib/cmake/liboqs" \
+  -DCMAKE_INSTALL_PREFIX="$ROOT/build/ossl-install"
+cmake --build build/oqs-provider/build -j4
+cmake --install build/oqs-provider/build
+find build/ossl-install -name "oqsprovider.*" -exec cp {} "$PKG/openssl/lib64/ossl-modules/" \;
+
+# ---- TLS helper + dag-gen ----
+TLS_C="implementations/python/qam_node/p2p/_tls_c/qam_tls_link.c"
+DAG_C="packaging/dag-gen.c"
+if [ "$RUNNER_OS" = "Windows" ]; then
+  cl -O2 -Ibuild/ossl-install/include "$TLS_C" -Fe"$PKG/bin/qam_tls_link.exe" \
+     -link -LIBPATH:build/ossl-install/lib libssl.lib libcrypto.lib ws2_32.lib
+  cl -O2 "$DAG_C" -Fe"$PKG/bin/dag-gen.exe"
+else
+  cc -O2 -o "$PKG/bin/qam_tls_link" "$TLS_C" -Ibuild/ossl-install/include \
+     -L"$PKG/openssl/lib64" -lssl -lcrypto -lm -lpthread \
+     -Wl,-rpath,'$ORIGIN/../../openssl/lib64' 2>/dev/null \
+  || cc -O2 -o "$PKG/bin/qam_tls_link" "$TLS_C" -Ibuild/ossl-install/include \
+     -L"$PKG/openssl/lib64" -lssl -lcrypto -lm -lpthread
+  cc -O3 -o "$PKG/bin/dag-gen" "$DAG_C" -lpthread
+fi
+echo "deps built for $RUNNER_OS -> $PKG"

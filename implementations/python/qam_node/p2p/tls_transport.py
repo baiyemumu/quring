@@ -58,6 +58,7 @@ import os
 import select
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -67,7 +68,8 @@ from qam_node.crypto import keys as _keys
 from qam_node.p2p.gossip import node_id_for_public_key
 
 OPENSSL35_DEFAULT = "/opt/openssl-3.5.10"
-_HELPER_NAME = "qam_tls_link"
+_EXE = ".exe" if os.name == "nt" else ""
+_HELPER_NAME = "qam_tls_link" + _EXE
 MAX_FRAME_BYTES = 2_000_000  # same cap as plaintext transport (2 MiB)
 # Handshake timeout spec: 10 seconds (changed from the earlier 15 s
 # default when TLS was wired into the nodeapp peer layer).
@@ -98,8 +100,15 @@ def _helper_env() -> dict:
         os.path.join(os.path.dirname(os.path.abspath(__file__)),
                      "_tls_c", "openssl35.cnf"))
     env["OPENSSL_MODULES"] = os.path.join(d, "lib64", "ossl-modules")
-    env["LD_LIBRARY_PATH"] = os.path.join(d, "lib64") + ":" + env.get(
-        "LD_LIBRARY_PATH", "")
+    libdir = os.path.join(d, "lib64")
+    if os.name == "nt":  # DLL search via PATH on Windows
+        env["PATH"] = libdir + os.pathsep + env.get("PATH", "")
+    elif sys.platform == "darwin":
+        env["DYLD_LIBRARY_PATH"] = libdir + os.pathsep + env.get(
+            "DYLD_LIBRARY_PATH", "")
+    else:
+        env["LD_LIBRARY_PATH"] = libdir + os.pathsep + env.get(
+            "LD_LIBRARY_PATH", "")
     return env
 
 
@@ -124,7 +133,7 @@ class TLSIdentity:
     def generate(cls) -> "TLSIdentity":
         """Generate a fresh ML-DSA-65 identity with OpenSSL 3.5.10."""
         d = find_openssl35_dir()
-        binp = os.path.join(d, "bin", "openssl")
+        binp = os.path.join(d, "bin", "openssl" + _EXE)
         if not os.path.isfile(binp):
             raise RuntimeError(
                 f"OpenSSL 3.5.10 binary not found at {binp}; "
