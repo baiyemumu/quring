@@ -22,7 +22,7 @@ key-management model (hot / cold / node); dual-signature transactions
 packages; key revocation via the independent carrier `OP_REVOKE` (0xB5);
 a TLS 1.3 handshake migration decoupled from the transaction-layer
 migration; LWMA difficulty adjustment with a frozen 60-block initial window
-calibrated from a measured 4×V100 hashrate of 143.433 MH/s (calibration anchor only — any Ethash-compatible GPU with enough VRAM for the DAG can mine, no hardware whitelist); timestamp rules
+calibrated from a measured 4×GPU hashrate of 143.433 MH/s (calibration anchor only — any Ethash-compatible GPU with enough VRAM for the DAG can mine, no hardware whitelist); timestamp rules
 (MTP + 30-minute future cap + 900-second past-lag cap); and a 30-second
 block target with ~3.07 TPS at the dual-signature default (~12.35 TPS hot single-signature).
 

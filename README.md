@@ -70,7 +70,7 @@ quantum-resistant)**.
   either algorithm alone should not expose funds held there.
 - **Mining:** Ethash, unchanged — **any GPU can mine** (NVIDIA or AMD,
   gaming or datacenter cards), as long as its VRAM holds the DAG.
-  There is no hardware whitelist; the V100 figures in this repo are
+  There is no hardware whitelist; the GPU figures in this repo are
   only the founder's local calibration anchor, not a requirement.
   Grover's algorithm gives a quadratic speedup against proof of work; there
   is no protocol-level mitigation for that in this design, and this README
@@ -92,7 +92,7 @@ quantum-resistant)**.
   checked 2026-12-16; tuned values, **estimates — not measured on
   this chain**): RTX 4090 ~125, RTX 3090 ~120, RTX 3080 ~99,
   RTX 4080 ~87, RTX 4070 ~62, RTX 3070 ~62, RX 6800 XT ~62 MH/s.
-  The founder's V100 measured 34.5–34.7 MH/s per card locally
+  The founder's GPU measured 34.5–34.7 MH/s per card locally
   (unoptimized kernel) — one RTX 3080 is roughly three of those
   cards, so the founder has no hardware edge under fair launch.
 - **Throughput cost, stated plainly:** a dual-signature transaction is
@@ -179,7 +179,7 @@ flowchart LR
   Benchmark on an x86-64 server CPU through the Python layer: ML-DSA-65
   verify 6,326/s and sign 2,815/s; SLH-DSA-SHAKE-192s verify 391/s and sign
   about 0.3/s.
-- **Mining:** full Ethash hashimoto on 4× Tesla V100 measured about
+- **Mining:** full Ethash hashimoto on 4× datacenter-class GPU measured about
   **143.3 MH/s** aggregate (single card about 34.7 MH/s). This is a local
   measurement, not a network hashrate claim.
 - **Implementations:** Python **654 passed / 13 skipped** in an isolated
