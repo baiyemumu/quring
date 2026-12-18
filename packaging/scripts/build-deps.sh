@@ -21,13 +21,41 @@ EXE=""; SO="so"; [ "$RUNNER_OS" = "Windows" ] && { EXE=".exe"; SO="dll"; }
 
 # ---- liboqs ----
 git clone -q --depth 1 -b "$LIBOQS_VER" https://github.com/open-quantum-safe/liboqs build/liboqs
+# Windows/MSVC: upstream requires WINDOWS_EXPORT_ALL_SYMBOLS or oqs.dll
+# exports nothing usable; the DLL is named oqs.dll (no lib prefix) and
+# installs to bin/, unlike liboqs.so/.dylib in lib/ on unix.
+OQS_CMAKE_EXTRA=()
+[ "$RUNNER_OS" = "Windows" ] && OQS_CMAKE_EXTRA=(-DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=TRUE)
 cmake -S build/liboqs -B build/liboqs/build -GNinja -DCMAKE_BUILD_TYPE=Release \
-  -DBUILD_SHARED_LIBS=ON -DOQS_BUILD_ONLY_LIB=ON \
+  -DBUILD_SHARED_LIBS=ON -DOQS_BUILD_ONLY_LIB=ON ${OQS_CMAKE_EXTRA[@]+"${OQS_CMAKE_EXTRA[@]}"} \
   -DCMAKE_INSTALL_PREFIX="$ROOT/build/oqs-install"
 cmake --build build/liboqs/build -j4
 cmake --install build/liboqs/build
-cp build/oqs-install/lib/liboqs*."$SO"* "$PKG/lib/" 2>/dev/null \
-  || cp build/oqs-install/bin/liboqs*."$SO" "$PKG/lib/"   # Windows DLL in bin/
+# Copy whatever shared-lib name the platform produced (oqs.dll /
+# liboqs.dll / liboqs.so* / liboqs*.dylib) from bin/ or lib/.
+OQS_LIBS=()
+while IFS= read -r f; do OQS_LIBS+=("$f"); done < <(
+  find build/oqs-install/bin build/oqs-install/lib -maxdepth 1 -type f \
+    \( -name "*oqs*.$SO" -o -name "*oqs*.$SO.*" \) 2>/dev/null | sort)
+if [ "${#OQS_LIBS[@]}" -eq 0 ]; then
+  echo "liboqs shared library not found under build/oqs-install; tree:" >&2
+  find build/oqs-install -type f >&2
+  exit 1
+fi
+cp "${OQS_LIBS[@]}" "$PKG/lib/"
+if [ "$RUNNER_OS" = "Windows" ]; then
+  # oqsprovider.dll links against oqs.dll by name and liboqs-python
+  # accepts oqs.dll or liboqs.dll under $OQS_INSTALL_PATH/lib; keep the
+  # original name reachable from every dir Windows searches (PATH in
+  # start.bat covers lib/, smoke/TLS helper do not set PATH).
+  for f in "${OQS_LIBS[@]}"; do
+    base="$(basename "$f")"
+    cp "$f" "$PKG/bin/$base"
+    cp "$f" "$PKG/openssl/bin/$base"
+    cp "$f" "$PKG/openssl/lib64/ossl-modules/$base"
+    [ "$base" != "liboqs.dll" ] && cp "$f" "$PKG/lib/liboqs.dll"
+  done
+fi
 
 # ---- OpenSSL 3.5.10 (ML-DSA-65 + X25519MLKEM768 + RFC7250 RPK) ----
 curl -sL "https://www.openssl.org/source/openssl-$OPENSSL_VER.tar.gz" | tar xz -C build
@@ -46,6 +74,16 @@ for d in lib64 lib; do
   [ -d "build/ossl-install/$d" ] && cp -a "build/ossl-install/$d"/libssl* "$PKG/openssl/lib64/" \
     && cp -a "build/ossl-install/$d"/libcrypto* "$PKG/openssl/lib64/" && break
 done
+# Windows: install_sw puts libssl/libcrypto DLLs in bin/ (only .lib in
+# lib/); the TLS helper and provider need the DLLs next to the modules.
+if [ "$RUNNER_OS" = "Windows" ]; then
+  cp build/ossl-install/bin/libssl*.dll build/ossl-install/bin/libcrypto*.dll \
+     "$PKG/openssl/lib64/"
+  cp build/ossl-install/bin/libssl*.dll build/ossl-install/bin/libcrypto*.dll \
+     "$PKG/openssl/bin/"
+  cp build/ossl-install/bin/libssl*.dll build/ossl-install/bin/libcrypto*.dll \
+     "$PKG/bin/"
+fi
 
 # ---- oqs-provider ----
 git clone -q --depth 1 -b "$OQSPROV_VER" https://github.com/open-quantum-safe/oqs-provider build/oqs-provider
