@@ -14,7 +14,7 @@
 
 [English README](README.md) · [中文摘要](ABSTRACT.zh-CN.md) ·
 [English abstract](ABSTRACT.md) · [评审问题](REVIEW-QUESTIONS.md) ·
-[设计草案 v7.26](docs/design/qac-pow-gpu-design-v7.26-draft.md) ·
+[设计草案 v7.27](docs/design/qac-pow-gpu-design-v7.27-draft.md) ·
 [先驱者荣誉墙](PIONEERS.md) · [致谢名单](ACKNOWLEDGEMENTS.md) ·
 [官方指纹](docs/provenance/FINGERPRINTS.md)
 
@@ -37,8 +37,8 @@ OpenTimestamps 证明核对发布包，并通过你信任的渠道把清单哈�
 
 ## 评审进展（2026-12-16）
 
-现行设计草案是 [v7.26](docs/design/qac-pow-gpu-design-v7.26-draft.md)，
-公开评审首轮修法版：首位外部实质评审者 **hypothesis-next** 定位了 LWMA
+现行设计草案是 [v7.27](docs/design/qac-pow-gpu-design-v7.27-draft.md)，
+在公开评审首轮修法版之上新增 AI 原生章节（F325）并同步 F322 重跑账目（F326）：首位外部实质评审者 **hypothesis-next** 定位了 LWMA
 难度摆动的根因（缩放前一目标会重复施加同一窗口已经造成的修正）并给出
 mean-target 改法，经项目自有 harness 复现成立后采纳为 **F322**；先驱者
 体系（评审者/先驱者/运营者——荣誉与话语权，无币、无份额、无挖矿特权）
@@ -322,7 +322,7 @@ REVIEW-QUESTIONS.md                最高价值开放问题
 SHA256SUMS                         发布文件哈希
 scripts/verify-release.py          仅标准库的发布包核对脚本
 ACKNOWLEDGEMENTS.md / PIONEERS.md  创世致谢名单 / 先驱者荣誉墙
-docs/design/                       设计草案 v7.24、v7.25 与 v7.26（中文）
+docs/design/                       设计草案 v7.24、v7.25、v7.26 与 v7.27（中文）
 docs/difficulty-review6-*           F322 复现报告、结果与仿真脚本
 docs/review-package-v7.24.md       评审包索引与状态
 docs/formal/                       H6 人工论证、模型、证明状态
