@@ -3,6 +3,10 @@
 # into $PKG/{lib,openssl,bin} + app/qam_node/p2p/_tls_c/qam_tls_link[.exe]
 # Runs on ubuntu-22.04 / windows-latest (Git Bash + MSVC env) / macos-latest (arm64).
 set -euo pipefail
+# Surface the failing command as a workflow annotation (readable via the
+# public annotations API even without log access).
+set -E
+trap 'echo "::error::build-deps failed at line $LINENO: $BASH_COMMAND"' ERR
 PKG="${PKG:?}"; ROOT="$PWD"
 # liboqs >=0.16 removed SPHINCS+; oqs-provider 0.9.0 still references it
 # (undeclared-identifier build failure). 0.12.0 is the release aligned
@@ -33,16 +37,27 @@ cmake --build build/liboqs/build -j4
 cmake --install build/liboqs/build
 # Copy whatever shared-lib name the platform produced (oqs.dll /
 # liboqs.dll / liboqs.so* / liboqs*.dylib) from bin/ or lib/.
+# Include symlinks: on unix the canonical liboqs.so / liboqs.dylib that
+# liboqs-python loads is a symlink to the versioned real file; copying
+# only regular files (run #3) left the package without that name and the
+# node could not boot. cp -L dereferences so every name lands as a file.
 OQS_LIBS=()
 while IFS= read -r f; do OQS_LIBS+=("$f"); done < <(
-  find build/oqs-install/bin build/oqs-install/lib -maxdepth 1 -type f \
+  find build/oqs-install/bin build/oqs-install/lib -maxdepth 1 \
+    \( -type f -o -type l \) \
     \( -name "*oqs*.$SO" -o -name "*oqs*.$SO.*" \) 2>/dev/null | sort)
 if [ "${#OQS_LIBS[@]}" -eq 0 ]; then
   echo "liboqs shared library not found under build/oqs-install; tree:" >&2
   find build/oqs-install -type f >&2
   exit 1
 fi
-cp "${OQS_LIBS[@]}" "$PKG/lib/"
+cp -L "${OQS_LIBS[@]}" "$PKG/lib/"
+# Belt and braces: canonical loader name must exist on unix.
+case "$RUNNER_OS" in
+  Linux) [ -e "$PKG/lib/liboqs.so" ] || cp -L "${OQS_LIBS[0]}" "$PKG/lib/liboqs.so" ;;
+  macOS) [ -e "$PKG/lib/liboqs.dylib" ] || cp -L "${OQS_LIBS[0]}" "$PKG/lib/liboqs.dylib" ;;
+esac
+echo "::notice::stage liboqs done: $(ls "$PKG/lib" | tr '\n' ' ')"
 if [ "$RUNNER_OS" = "Windows" ]; then
   # oqsprovider.dll links against oqs.dll by name and liboqs-python
   # accepts oqs.dll or liboqs.dll under $OQS_INSTALL_PATH/lib; keep the
@@ -85,6 +100,7 @@ if [ "$RUNNER_OS" = "Windows" ]; then
      "$PKG/bin/"
 fi
 
+echo "::notice::stage openssl done"
 # ---- oqs-provider ----
 git clone -q --depth 1 -b "$OQSPROV_VER" https://github.com/open-quantum-safe/oqs-provider build/oqs-provider
 cmake -S build/oqs-provider -B build/oqs-provider/build -GNinja \
@@ -95,6 +111,7 @@ cmake --build build/oqs-provider/build -j4
 cmake --install build/oqs-provider/build
 find build/ossl-install -name "oqsprovider.*" -exec cp {} "$PKG/openssl/lib64/ossl-modules/" \;
 
+echo "::notice::stage oqs-provider done"
 # ---- TLS helper + dag-gen ----
 TLS_C="implementations/python/qam_node/p2p/_tls_c/qam_tls_link.c"
 DAG_C="packaging/dag-gen.c"

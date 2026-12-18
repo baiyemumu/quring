@@ -6,7 +6,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+/* MSVC has no pthread.h: run single-threaded (worker() called inline). */
+typedef int pthread_mutex_t;
+#define PTHREAD_MUTEX_INITIALIZER 0
+#define pthread_mutex_lock(x) ((void)0)
+#define pthread_mutex_unlock(x) ((void)0)
+#else
 #include <pthread.h>
+#endif
 
 /* ---- Keccak-f[1600] sponge, rate 576 bits (Keccak-512, pad 0x01) ---- */
 static const uint64_t RC[24] = {
@@ -115,9 +123,13 @@ int main(int argc,char**argv){
     }
   char tmp[4096]; snprintf(tmp,sizeof tmp,"%s.tmp",argv[1]);
   outf=fopen(tmp,"wb"); if(!outf){ perror("fopen"); return 1; }
+#ifdef _WIN32
+  (void)threads; worker(NULL);
+#else
   pthread_t th[64];
   for(int i=0;i<threads;i++) pthread_create(&th[i],NULL,worker,NULL);
   for(int i=0;i<threads;i++) pthread_join(th[i],NULL);
+#endif
   fclose(outf);
   if(rename(tmp,argv[1])!=0){ perror("rename"); return 1; }
   printf("\rDAG done: %s %llu bytes\n",argv[1],(unsigned long long)n_dag*NODE);
