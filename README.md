@@ -18,7 +18,9 @@
 [中文摘要](ABSTRACT.zh-CN.md) · [Review questions](REVIEW-QUESTIONS.md) ·
 [Design draft v7.27](docs/design/qac-pow-gpu-design-v7.27-draft.md) ·
 [Pioneers](PIONEERS.md) · [Acknowledgements](ACKNOWLEDGEMENTS.md) ·
-[Official fingerprints](docs/provenance/FINGERPRINTS.md)
+[Official fingerprints](docs/provenance/FINGERPRINTS.md) ·
+[AI agents start here](AGENTS.md) · [Agent tasks](AGENT-TASKS.md) ·
+[Contributing (agents)](CONTRIBUTING-AGENTS.md) · [llms.txt](llms.txt)
 
 ## Official-source and anti-scam statement
 

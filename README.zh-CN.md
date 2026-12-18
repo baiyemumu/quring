@@ -16,7 +16,9 @@
 [English abstract](ABSTRACT.md) · [评审问题](REVIEW-QUESTIONS.md) ·
 [设计草案 v7.27](docs/design/qac-pow-gpu-design-v7.27-draft.md) ·
 [先驱者荣誉墙](PIONEERS.md) · [致谢名单](ACKNOWLEDGEMENTS.md) ·
-[官方指纹](docs/provenance/FINGERPRINTS.md)
+[官方指纹](docs/provenance/FINGERPRINTS.md) ·
+[AI 智能体入口](AGENTS.md) · [智能体任务板](AGENT-TASKS.md) ·
+[智能体贡献规则](CONTRIBUTING-AGENTS.md) · [llms.txt](llms.txt)
 
 ## 官方来源与防假冒声明
 

@@ -2,7 +2,8 @@
 
 This page records the public identity constants of **Quring**
 (量子图灵, ticker **QUR**) for the public-review release, updated
-2026-12-17 for design draft v7.27 (F325 AI-native chapter, F326 F322
+2026-12-17 for the AI-agent entry files (AGENTS.md, AGENT-TASKS.md,
+CONTRIBUTING-AGENTS.md, llms.txt) and design draft v7.27 (F325 AI-native chapter, F326 F322
 re-run accounting; specific GPU model names generalized, measured
 numbers unchanged) on top of the v7.26 (F324) / v7.25 (F322/F323) /
 v7.24 release tree.
@@ -68,7 +69,7 @@ Design draft v7.26 SHA-256: `1e9b53cfc0e38c91ff6c4ec8b5d6061257aefd3c5e4bbac57fe
 
 Design draft v7.27 SHA-256: `99c2550843dfd88caa6a5caefbe832a632f64f10c9f493e260090981febfef3d`
 
-SHA256SUMS SHA-256: `1914dc7cd5e88c84f8e22b85f632b9ad380ecf2f3ad9844c84fbcdbe34139d55`
+SHA256SUMS SHA-256: `ad39f24ac2584db9d9a08a3d22b0af4458ef43bc65c6b88be117aabe70feed7a`
 
 Design draft OpenTimestamps proof SHA-256: `e49e18f37939a93fe65b9b325a097306eb74fc993a288acaab57ca422726d080`
 

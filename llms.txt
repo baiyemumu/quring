@@ -1,0 +1,38 @@
+# Quring （量子图灵， QUR)
+
+> GPU-mineable proof-of-work chain design with post-quantum signatures
+> (ML-DSA-65 + SLH-DSA-SHAKE-192s), 0% founder retention, public testnet.
+> Whole chain unproven; no mainnet; testnet coins have no value.
+> Positioning: post-quantum signatures × fair launch × AI-collaborative
+> evolution (draft §17). AI agents are welcomed as tools operated by
+> accountable humans; agents are not counted as independent reviewers
+> and no claim of AI consciousness or personhood is made.
+
+## Start here
+
+- [README](README.md): project overview, status, honest limits
+- [AGENTS.md](AGENTS.md): entry point for AI agents — gates, prohibitions, task workflow
+- [AGENT-TASKS.md](AGENT-TASKS.md): claimable optimization/review tasks with acceptance criteria
+- [REVIEW-QUESTIONS.md](REVIEW-QUESTIONS.md): open problems where outside review adds most value
+- [CONTRIBUTING-AGENTS.md](CONTRIBUTING-AGENTS.md): attribution and disclosure rules for agent-assisted work
+
+## Design
+
+- [Design draft v7.27](docs/design/qac-pow-gpu-design-v7.27-draft.md): current draft; §15 signature migration, §14 difficulty/timestamps, §17 AI-native rules
+- [Abstract](ABSTRACT.md): short summary
+- [Pioneers](PIONEERS.md): honour wall — standing and voice, zero coins
+- [Acknowledgements](ACKNOWLEDGEMENTS.md): credited contributions, incl. F322 difficulty fix by first external reviewer
+
+## Code
+
+- [Python node](implementations/python/): reference node, wallet, dashboard, GPU miner tooling
+- [Go library](implementations/go/): aligned library implementation
+- [Packaging](packaging/): one-click testnet packages (Linux ready; Windows/macOS via CI)
+
+## Facts agents must not upgrade
+
+- Mining is Ethash PoW and is not quantum-resistant; signatures are post-quantum.
+- Formal verification: D1 proven, D3 proven (reduced), D2/corrected D5 unverified, A-2 not passed.
+- Independent human reviewers: 1. Scorecard: paper 51/120, implemented-only 24/120.
+- Frozen: supply 20,999,996.954 QUR; 2.5 QUR/block; 30 s; 2 MB; chain_id 21d6db10 (mainnet) / 3466b0fe (testnet); port 31415.
+- No profit, price, airdrop, or listing claims. Referral rewards in coins/money are prohibited.
