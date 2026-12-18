@@ -1,9 +1,20 @@
 #!/usr/bin/env bash
 # Build liboqs, OpenSSL 3.5.10, oqs-provider, qam_tls_link, dag-gen
 # into $PKG/{lib,openssl,bin} + app/qam_node/p2p/_tls_c/qam_tls_link[.exe]
-# Runs on ubuntu-22.04 / windows-latest (Git Bash + MSVC env) / macos-14.
+# Runs on ubuntu-22.04 / windows-latest (Git Bash + MSVC env) / macos-latest (arm64).
 set -euo pipefail
 PKG="${PKG:?}"; ROOT="$PWD"
+# liboqs >=0.16 removed SPHINCS+; oqs-provider 0.9.0 still references it
+# (undeclared-identifier build failure). 0.12.0 is the release aligned
+# with liboqs 0.16.0 -- force it regardless of the workflow env value.
+OQSPROV_VER="0.12.0"
+# Windows: Git Bash ships an MSYS perl that breaks OpenSSL Configure;
+# Strawberry Perl (installed by the workflow) must win, as must NASM.
+if [ "$RUNNER_OS" = "Windows" ]; then
+  export PATH="/c/Strawberry/perl/bin:/c/Program Files/NASM:$PATH"
+  PERL="/c/Strawberry/perl/bin/perl.exe"
+  [ -x "$PERL" ] || { echo "Strawberry perl not found at $PERL" >&2; exit 1; }
+fi
 mkdir -p "$PKG/lib" "$PKG/openssl/bin" "$PKG/openssl/lib64/ossl-modules" "$PKG/bin" build
 EXE=""; SO="so"; [ "$RUNNER_OS" = "Windows" ] && { EXE=".exe"; SO="dll"; }
 [ "$RUNNER_OS" = "macOS" ] && SO="dylib"
@@ -22,7 +33,7 @@ cp build/oqs-install/lib/liboqs*."$SO"* "$PKG/lib/" 2>/dev/null \
 curl -sL "https://www.openssl.org/source/openssl-$OPENSSL_VER.tar.gz" | tar xz -C build
 cd "build/openssl-$OPENSSL_VER"
 case "$RUNNER_OS" in
-  Windows) perl Configure VC-WIN64A --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
+  Windows) "$PERL" Configure VC-WIN64A --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
   macOS)   ./Configure darwin64-arm64-cc --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
   *)       ./Configure linux-x86_64 --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
 esac
