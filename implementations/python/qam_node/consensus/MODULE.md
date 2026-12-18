@@ -60,7 +60,7 @@ STAGE-2 标记已删；测试 `tests/test_consensus_header.py`、
    旧版写的“约 1,326 次/秒”是 qam-bench 另一口径（full-DAG 矿工），不是
    light 客户端速率，**以本次实测 3.73 为准**）；C 轻客户端实测 **163.2
    次尝试/秒**（20,000 次 / 122.53 秒，单线程、按需重算 DAG 项），约为
-   Python 的 44 倍，但相对 GPU 143.3 MH/s（4×V100，MVP 实测）仍差 6 个
+   Python 的 44 倍，但相对 GPU 143.3 MH/s（4×GPU，MVP 实测）仍差 6 个
    数量级——C 轻客户端只适用于小批量校验，生产高速校验须完整 DAG 的
    `hashimoto_full` 路径或 CUDA（后阶段事项）。C `dag_item` 实测
    25,262 项/秒。完整 1 GiB DAG 生成不在 Python 层做。
@@ -84,7 +84,7 @@ STAGE-2 标记已删；测试 `tests/test_consensus_header.py`、
 
 ## Stage 4 lane 2（2026-12-09，② 号 lane：真实算力 + TLS + Ethash C + §15）
 
-- **非创世 PoW 接受路径复测**：h=1 真实头（服务器 4×V100 实挖，
+- **非创世 PoW 接受路径复测**：h=1 真实头（服务器 4×GPU 实挖，
   nonce 9503385187，证据 `tests/fixtures/stage4_h1.json` /
   `stage4_h1_mine_evidence.json`，md5 `5666fef2037af2388129ee268fdc318c`），
   经 Python light、C light、`validate_header` 三路复核通过；测试

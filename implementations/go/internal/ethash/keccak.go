@@ -26,7 +26,7 @@
 //
 // Pure-Go light hashimoto is on the order of 10 ms per attempt (33k
 // Keccak-512 calls); epoch-0 mkcache takes ~1 s. Python light is ~5.9
-// attempts/s, C light 163.2 attempts/s, GPU ~143.3 MH/s (4x V100, MVP).
+// attempts/s, C light 163.2 attempts/s, GPU ~143.3 MH/s (4x GPU, MVP).
 // A 2^32-attempt search at Go-reference speed would take ~1.4 years —
 // this package verifies headers, it does not mine.
 package ethash

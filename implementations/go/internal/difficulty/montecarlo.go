@@ -54,7 +54,7 @@ const (
 	Trials = 1000
 	// TargetTimeSeconds is T_target = 30 s.
 	TargetTimeSeconds = 30.0
-	// HashrateFounder is the founder's 4x V100 measured mean (draft §3.6).
+	// HashrateFounder is the founder's 4x GPU measured mean (draft §3.6).
 	HashrateFounder = 143_433_000.0
 	// HashrateE9Pro is one E9 Pro, 3.68 GH/s.
 	HashrateE9Pro = 3_680_000_000.0

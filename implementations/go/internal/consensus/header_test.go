@@ -485,7 +485,7 @@ func TestValidateHeaderPoWStub(t *testing.T) {
 
 func TestValidateHeaderPoWRealEthashMinedH1(t *testing.T) {
 	// The two real mined h=1 headers (stage4_h1.json, mined on
-	// a private test machine 4x V100; stage5_h1_deterministic.json) must validate
+	// a private test machine 4x GPU; stage5_h1_deterministic.json) must validate
 	// end-to-end with the DEFAULT verifier (real Ethash light mode,
 	// lazy epoch cache). This is the Python validate_header PoW step,
 	// run for real — not a stub.
@@ -609,7 +609,7 @@ func TestVerifyHeaderPoWEasyTargetWithSyntheticDataset(t *testing.T) {
 
 func TestStage4H1FixtureHeaderHash(t *testing.T) {
 	// qam-node/tests/fixtures/stage4_h1.json: h=1 header mined on
-	// a private test machine 2026-12-09 (4x V100, 34.038 s). The header hash does
+	// a private test machine 2026-12-09 (4x GPU, 34.038 s). The header hash does
 	// not cover the nonce (draft §3.2), so it recomputes from the
 	// header fields alone.
 	hdr := consensus.BlockHeader{Height: 1,

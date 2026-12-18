@@ -51,16 +51,20 @@ OP_BIND
 
 ## Recorded hashes
 
-Design draft SHA-256: `68d8509a69a98e43833419f9eab0287ed94fe739bb94a27ad6c99583d7497518`
+Design draft SHA-256: `951ffab7fc0750283855d10e9e902e1a6df5fb2bf904f07621d50f7d7a6fbc24`
 
-(The line above is the v7.24 draft, kept because the OpenTimestamps
-proof below attests that file. The current draft is v7.26:)
+(The line above is the v7.24 draft as attested by the OpenTimestamps
+proof below. On 2026-12-17 specific GPU model names were generalized
+throughout the public tree (measured numbers unchanged), so current
+file hashes differ from the attested originals. Attested original v7.24 draft
+SHA-256: `68d8509a69a98e43833419f9eab0287ed94fe739bb94a27ad6c99583d7497518`.
+The current draft is v7.26:)
 
-Design draft v7.25 SHA-256: `64db2616d3782f4edbc67f7e323e08b5683de66457afae117bd09841033ed264`
+Design draft v7.25 SHA-256: `8f2006b60c2cdfadcb4d1c789469aa29f2245ad896e6ab3b70f3d6138618281d`
 
-Design draft v7.26 SHA-256: `504a4793644ac6817f99a10c20c89f6ed6d565a795b829b4407c859d8b393773`
+Design draft v7.26 SHA-256: `1e9b53cfc0e38c91ff6c4ec8b5d6061257aefd3c5e4bbac57feee2cd797d4e28`
 
-SHA256SUMS SHA-256: `11646c7eefddf35a7ac4a042054728532c07e89434b7b81f3e1fb8bcbf250501`
+SHA256SUMS SHA-256: `2b0b32445c0642ee95069256e13753e54d2c94100489d40ebe1a5e28b18f5833`
 
 Design draft OpenTimestamps proof SHA-256: `e49e18f37939a93fe65b9b325a097306eb74fc993a288acaab57ca422726d080`
 
