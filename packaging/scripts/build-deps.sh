@@ -51,11 +51,20 @@ if [ "${#OQS_LIBS[@]}" -eq 0 ]; then
   find build/oqs-install -type f >&2
   exit 1
 fi
-cp -L "${OQS_LIBS[@]}" "$PKG/lib/"
+# Copy one by one with -f: a single multi-source cp -L (run #4) dies on
+# duplicate basenames across bin/ + lib/ and on symlink chains whose
+# dereferenced targets collide; per-file forced copy cannot.
+for f in "${OQS_LIBS[@]}"; do
+  cp -Lf "$f" "$PKG/lib/$(basename "$f")" || {
+    echo "liboqs copy failed for $f; install tree:" >&2
+    ls -la build/oqs-install/bin build/oqs-install/lib >&2
+    exit 1
+  }
+done
 # Belt and braces: canonical loader name must exist on unix.
 case "$RUNNER_OS" in
-  Linux) [ -e "$PKG/lib/liboqs.so" ] || cp -L "${OQS_LIBS[0]}" "$PKG/lib/liboqs.so" ;;
-  macOS) [ -e "$PKG/lib/liboqs.dylib" ] || cp -L "${OQS_LIBS[0]}" "$PKG/lib/liboqs.dylib" ;;
+  Linux) [ -e "$PKG/lib/liboqs.so" ] || cp -Lf "${OQS_LIBS[0]}" "$PKG/lib/liboqs.so" ;;
+  macOS) [ -e "$PKG/lib/liboqs.dylib" ] || cp -Lf "${OQS_LIBS[0]}" "$PKG/lib/liboqs.dylib" ;;
 esac
 echo "::notice::stage liboqs done: $(ls "$PKG/lib" | tr '\n' ' ')"
 if [ "$RUNNER_OS" = "Windows" ]; then
@@ -83,7 +92,21 @@ esac
 # Windows: nmake (MSVC); unix: make
 if [ "$RUNNER_OS" = "Windows" ]; then nmake -s && nmake -s install_sw; else make -s -j4 && make -s install_sw; fi
 cd "$ROOT"
-cp "build/ossl-install/bin/openssl$EXE" "$PKG/openssl/bin/"
+# install_sw does not install the openssl app on Windows (run #4:
+# ossl-install/bin/openssl.exe missing); it stays in apps/. The node
+# only needs lib64 + modules, so a missing app binary is a warning,
+# never a build failure.
+OPENSSL_APP=""
+for cand in "build/ossl-install/bin/openssl$EXE" \
+            "build/openssl-$OPENSSL_VER/apps/openssl$EXE"; do
+  [ -f "$cand" ] && { OPENSSL_APP="$cand"; break; }
+done
+if [ -n "$OPENSSL_APP" ]; then
+  cp -f "$OPENSSL_APP" "$PKG/openssl/bin/"
+else
+  echo "::warning::openssl app binary not found; continuing without it"
+  ls build/ossl-install/bin >&2 || true
+fi
 # Normalize lib dir name to lib64 on every platform (node code expects lib64/)
 for d in lib64 lib; do
   [ -d "build/ossl-install/$d" ] && cp -a "build/ossl-install/$d"/libssl* "$PKG/openssl/lib64/" \
