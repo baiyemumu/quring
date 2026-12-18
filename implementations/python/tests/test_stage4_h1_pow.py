@@ -1,7 +1,7 @@
 """Stage 4 lane 2 — real h=1 header mined with real hash power.
 
 The h=1 header in tests/fixtures/stage4_h1.json was mined on the
-a private test machine, 4x Tesla V100) on 2026-12-09: winner GPU 2,
+a private test machine, 4x datacenter-class GPU) on 2026-12-09: winner GPU 2,
 nonce 9503385187, 34.038 s wall, 1,073,741,824 nonces scanned by the
 winner, aggregate >= 126.18 MH/s (lower bound — 2^32 nonces scanned
 across 4 GPUs). The full mining evidence (per-GPU logs, DAG sha256,

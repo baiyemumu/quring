@@ -8,7 +8,7 @@
 - ``backend == "python-reference"``：C 库缺失（未编译 / 加载失败），
   回退到 Python 参考实现。**回退是正确性验证，不是生产校验**——
   Python 参考约个位数尝试/秒（实测见 ``LANE3-2-REPORT.md``），相对
-  GPU 143.3 MH/s（4×V100，MVP 实测）差 7 个数量级；调用方须先查
+  GPU 143.3 MH/s（4×GPU，MVP 实测）差 7 个数量级；调用方须先查
   :func:`backend_name`，不得把 Python 参考冒充成生产校验。
   :func:`require_c_backend` 供生产调用点在 C 不可用时直接抛错。
 

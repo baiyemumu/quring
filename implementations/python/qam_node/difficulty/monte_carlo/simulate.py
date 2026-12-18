@@ -35,7 +35,7 @@ LWMA_WEIGHT_SUM: int = 1830  # 1+...+60
 CLAMP_MIN_SECONDS: int = 1
 CLAMP_MAX_SECONDS: int = 180  # s_i 钳制 [1, 180]（草案 §1.4，F31）
 
-H_FOUNDER: float = 143_433_000.0  # 创始人 4 卡 V100 实测均值（草案 §3.6）
+H_FOUNDER: float = 143_433_000.0  # 创始人 4 卡参照 GPU 实测均值（草案 §3.6）
 H_E9_PRO: float = 3_680_000_000.0  # 单台 E9 Pro 3.68 GH/s
 H_TOTAL_SA: float = H_FOUNDER + H_E9_PRO  # S-A 接入后全网算力
 # S-A 阶跃倍数（相对创始人）：H_TOTAL_SA / H_FOUNDER = 26.66；E9 单台 /

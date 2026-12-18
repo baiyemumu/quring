@@ -2,7 +2,7 @@
 // --mine mode: arbitrary header_hash + arbitrary target (--target 64hex BE,
 // default 2^224). M1 GPU miner for Quring getwork/submitwork.
 // --verify/--bench behaviour unchanged (zero header).
-// QAM MVP CUDA miner: FULL Ethash hashimoto on GPU (epoch 0, V100).
+// QAM MVP CUDA miner: FULL Ethash hashimoto on GPU (epoch 0, GPU).
 //
 // NOT a pure-SHA3 bench: every attempt does 1x Keccak-512 (40B input,
 // original Keccak padding 0x01, rate 72) + 64 sequential dependent random

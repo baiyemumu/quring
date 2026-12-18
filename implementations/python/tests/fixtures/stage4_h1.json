@@ -14,5 +14,5 @@
   "result": "0000000032c7f53a2a22133465e659bc678973b616b5e390c4c1654d559a74fa",
   "target": "2**224",
   "mine_evidence_md5": "5666fef2037af2388129ee268fdc318c",
-  "note": "h=1 head mined on a private test machine 2026-12-09 (4x V100, winner GPU 2, 34.038s). Coinbase was built with an ephemeral ML keypair (lane1_helpers.make_coinbase) whose key was not saved, so the same coinbase tx cannot be rebuilt; only header-level verification is possible (see STAGE4-LANE2-REPORT.md)."
+  "note": "h=1 head mined on a private test machine 2026-12-09 (4x GPU, winner GPU 2, 34.038s). Coinbase was built with an ephemeral ML keypair (lane1_helpers.make_coinbase) whose key was not saved, so the same coinbase tx cannot be rebuilt; only header-level verification is possible (see STAGE4-LANE2-REPORT.md)."
 }

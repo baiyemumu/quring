@@ -90,7 +90,7 @@ def test_s5_counts_duplicates_and_known_issues_excluded():
 def test_estimate_hashrate_known_anchor():
     # 稳态锚：target 2^224、30 秒/块 → H = 2^32/30 ≈ 143,165,576.5 H/s。
     assert estimate_hashrate(30.0, 2 ** 224) == pytest.approx(2 ** 32 / 30)
-    # 到顶 target 2^228、1.87150 秒/块 → 约 143,433,000 H/s（V100 4 卡实测锚）。
+    # 到顶 target 2^228、1.87150 秒/块 → 约 143,433,000 H/s（参照卡 4 卡实测锚）。
     assert estimate_hashrate(2 ** 28 / 143_433_000, 2 ** 228) == pytest.approx(
         143_433_000, rel=1e-9)
     with pytest.raises(ValueError):

@@ -1,7 +1,7 @@
 """Stage 5 lane 1 — deterministic h=1 FULL block revalidation.
 
 The h=1 block in tests/fixtures/stage5_h1_deterministic.json was mined
-on the a private test machine, 4x Tesla V100) on 2026-12-09: winner
+on the a private test machine, 4x datacenter-class GPU) on 2026-12-09: winner
 GPU 0, nonce 3095445156, 96.102 s wall, aggregate >= 134.07 MH/s
 (lower bound). Unlike the Stage 4 h=1 header (ephemeral coinbase key,
 header-only verification), this block's coinbase is DETERMINISTIC:

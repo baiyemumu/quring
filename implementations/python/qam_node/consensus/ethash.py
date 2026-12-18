@@ -27,7 +27,7 @@ Performance boundary (honest, do NOT present this as production):
   - Python full-mode hashimoto: ~1,326 attempts/s (``qam-bench``
     ``ethash_ref_mine.log``: 100,000 nonces in 75.40 s); light mode
     ~5.9 attempts/s (168 ms/attempt, ``ethash_light_rate.log``).
-  - GPU (CUDA miner, MVP verified): ~143.3 MH/s over 4x V100, ~34.7 MH/s
+  - GPU (CUDA miner, MVP verified): ~143.3 MH/s over 4x GPU, ~34.7 MH/s
     per card — about 5 orders of magnitude faster than this Python path.
   - This module is ONLY for small-vector correctness verification.
     Full 1 GiB DAG generation is NOT done in Python here (C single-thread
