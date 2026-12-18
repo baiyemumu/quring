@@ -17,30 +17,58 @@ th{color:#8b98a5}.hash{font-family:ui-monospace,monospace;font-size:12px;word-br
 .dl a{background:#238636;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600}
 .dl a.alt{background:#212b36}
 .warn{background:#2a2114;border:1px solid #5a451f;border-radius:10px;padding:14px;line-height:1.9;font-size:14px;margin-bottom:16px}
+.lang{float:right;font-size:13px}.lang a{color:#8b98a5}.lang a.on{color:#e6edf3;font-weight:600;text-decoration:none}
 .foot{color:#5b6a77;font-size:12px;margin-top:18px;line-height:1.8}
 </style></head><body>
-<h1>⛏ Quring（量子图灵）测试网观察面板</h1>
-<div class="sub">不用装任何东西，先看全网在跑什么。想挖矿再下载一键包，双击启动。<br>
+<div class="lang"><a href="?lang=en" id="to-en">English</a> · <a href="?lang=zh" id="to-zh">中文</a></div>
+<h1 data-i18n="title">⛏ Quring（量子图灵）测试网观察面板</h1>
+<div class="sub"><span data-i18n="sub">不用装任何东西，先看全网在跑什么。想挖矿再下载一键包，双击启动。</span><br>
 <span id="fresh">数据载入中…</span></div>
-<div class="warn">⚠️ 这是<b>公开测试网</b>：测试币<b>无价值</b>、不能买卖、没有主网。整套设计仍<b>未证明</b>（UNPROVEN）。0% 预挖，创始人与所有人同规则挖矿。</div>
+<div class="warn" data-i18n-zh>⚠️ 这是<b>公开测试网</b>：测试币<b>无价值</b>、不能买卖、没有主网。整套设计仍<b>未证明</b>（UNPROVEN）。0% 预挖，创始人与所有人同规则挖矿。</div>
+<div class="warn" data-i18n-en hidden>⚠️ This is a <b>public testnet</b>: test coins have <b>no value</b>, cannot be bought or sold, and there is no mainnet. The whole design is still <b>unproven</b>. 0% premine; the founder mines under the same rules as everyone.</div>
 <div class="grid">
-<div class="card"><div class="k">区块高度</div><div class="v" id="height">—</div></div>
-<div class="card"><div class="k">距下一块预计</div><div class="v" id="countdown">—</div></div>
-<div class="card"><div class="k">平均出块间隔</div><div class="v" id="interval">—</div></div>
-<div class="card"><div class="k">全网算力估算</div><div class="v" id="hashrate">—</div></div>
-<div class="card"><div class="k">每块奖励</div><div class="v">2.5 QUR</div></div>
-<div class="card"><div class="k">连接节点 peers（种子视角）</div><div class="v" id="peers">—</div></div>
+<div class="card"><div class="k" data-i18n="k_height">区块高度</div><div class="v" id="height">—</div></div>
+<div class="card"><div class="k" data-i18n="k_next">距下一块预计</div><div class="v" id="countdown">—</div></div>
+<div class="card"><div class="k" data-i18n="k_interval">平均出块间隔</div><div class="v" id="interval">—</div></div>
+<div class="card"><div class="k" data-i18n="k_hashrate">全网算力估算</div><div class="v" id="hashrate">—</div></div>
+<div class="card"><div class="k" data-i18n="k_reward">每块奖励</div><div class="v">2.5 QUR</div></div>
+<div class="card"><div class="k" data-i18n="k_peers">连接节点 peers（种子视角）</div><div class="v" id="peers">—</div></div>
 </div>
 <div class="dl">
-<a href="https://github.com/baiyemumu/quring/releases">⬇ 一键挖矿包（Linux 已备好，Win/Mac 构建中）</a>
-<a class="alt" href="https://github.com/baiyemumu/quring">查看开源代码</a>
+<a href="https://github.com/baiyemumu/quring/releases"><span data-i18n="download">⬇ 一键挖矿包（Linux 已备好，Win/Mac 构建中）</span></a>
+<a class="alt" href="https://github.com/baiyemumu/quring"><span data-i18n="source">查看开源代码</span></a>
 </div>
-<h2 style="font-size:16px;margin:14px 0 10px">最近区块</h2>
-<table><thead><tr><th>高度</th><th>哈希</th><th>时间 (UTC)</th><th>交易数</th></tr></thead>
-<tbody id="blocks"><tr><td colspan="4">等待数据…</td></tr></tbody></table>
-<div class="foot">种子节点 <span class="small">35.208.250.239:31415</span> · chain_id <span class="small">3466b0fe</span>（测试网）<br>
-本页只读展示公开链数据，不托管任何资金、不收款。算力为按出块间隔的估算值。</div>
+<h2 style="font-size:16px;margin:14px 0 10px"><span data-i18n="recent">最近区块</span></h2>
+<table><thead><tr><th data-i18n="th_height">高度</th><th data-i18n="th_hash">哈希</th><th data-i18n="th_time">时间 (UTC)</th><th data-i18n="th_tx">交易数</th></tr></thead>
+<tbody id="blocks"><tr><td colspan="4" data-i18n="waiting">等待数据…</td></tr></tbody></table>
+<div class="foot"><span data-i18n="seed">种子节点</span> <span class="small">35.208.250.239:31415</span> · chain_id <span class="small">3466b0fe</span><span data-i18n="testnet">（测试网）</span><br>
+<span data-i18n="foot">本页只读展示公开链数据，不托管任何资金、不收款。算力为按出块间隔的估算值。</span></div>
 <script>
+// Language: ?lang=en|zh, else the last choice, else the browser's language (Chinese only for zh*).
+const EN={title:"⛏ Quring testnet observer",
+  sub:"Nothing to install: see what the network is doing. To mine, download the one-click pack.",
+  k_height:"Block height",k_next:"Next block expected",k_interval:"Average block interval",
+  k_hashrate:"Network hashrate (est.)",k_reward:"Reward per block",k_peers:"Peers (seen by the seed)",
+  download:"⬇ One-click mining pack (Linux ready, Windows/Mac in progress)",source:"View the source code",
+  recent:"Recent blocks",th_height:"Height",th_hash:"Hash",th_time:"Time (UTC)",th_tx:"Transactions",
+  waiting:"Waiting for data…",seed:"Seed node",testnet:" (testnet)",
+  foot:"This page only shows public chain data. It holds no funds and takes no payments. Hashrate is estimated from block intervals.",
+  s:" s",updated:"Data updated ",stale:m=>" ⚠️ no update for "+m+" minutes; the seed's stats service may be down",
+  nodata:"No data snapshot yet (stats.json not generated)",any:"Any moment…",utc:[" (UTC ",")"],lang:"en"};
+const ZH={s:" 秒",updated:"数据更新于 ",stale:m=>" ⚠️ 数据已 "+m+" 分钟未更新,种子 stats 服务可能停了",
+  nodata:"暂无数据快照（stats.json 未生成）",any:"随时出块…",utc:["（UTC ","）"],lang:"zh-CN"};
+const LANG=(()=>{const q=new URLSearchParams(location.search).get("lang");
+  if(q==="en"||q==="zh"){try{localStorage.setItem("quring_lang",q)}catch(e){}return q;}
+  let saved=null;try{saved=localStorage.getItem("quring_lang")}catch(e){}
+  if(saved==="en"||saved==="zh")return saved;
+  return (navigator.language||"").toLowerCase().startsWith("zh")?"zh":"en";})();
+const T=LANG==="en"?EN:ZH;
+if(LANG==="en"){
+  document.documentElement.lang="en";document.title="Quring testnet observer";
+  document.querySelectorAll("[data-i18n]").forEach(el=>{const v=EN[el.dataset.i18n];if(typeof v==="string")el.textContent=v;});
+  document.querySelector("[data-i18n-zh]").hidden=true;document.querySelector("[data-i18n-en]").hidden=false;
+}
+document.getElementById(LANG==="en"?"to-en":"to-zh").className="on";
 let snap=null;
 // 数据源优先级: ?stats=<url> 参数 > 页面注入的 __STATS_URL__ > 同目录 stats.json
 // GitHub Pages 是静态托管,stats.json 不会自动更新;上线时把 __STATS_URL__
@@ -54,16 +82,16 @@ async function load(){
   render();
 }
 function render(){
-  if(!snap){document.getElementById("fresh").textContent="暂无数据快照（stats.json 未生成）";return;}
+  if(!snap){document.getElementById("fresh").textContent=T.nodata;return;}
   const $=id=>document.getElementById(id);
   $("height").textContent=snap.height;
   $("peers").textContent=snap.peers??"—";
-  $("interval").textContent=snap.avg_interval_s?snap.avg_interval_s.toFixed(1)+" 秒":"—";
+  $("interval").textContent=snap.avg_interval_s?snap.avg_interval_s.toFixed(1)+T.s:"—";
   $("hashrate").textContent=snap.network_hashrate_mhs!=null?snap.network_hashrate_mhs.toFixed(1)+" MH/s":"—";
   const ageS=Math.floor(Date.now()/1000)-snap.generated_at;
-  $("fresh").textContent="数据更新于 "+new Date(snap.generated_at*1000).toLocaleString()
-    +"（UTC "+new Date(snap.generated_at*1000).toISOString().slice(0,19)+"）"
-    +(ageS>600?" ⚠️ 数据已 "+Math.floor(ageS/60)+" 分钟未更新,种子 stats 服务可能停了":"");
+  $("fresh").textContent=T.updated+new Date(snap.generated_at*1000).toLocaleString(T.lang)
+    +T.utc[0]+new Date(snap.generated_at*1000).toISOString().slice(0,19)+T.utc[1]
+    +(ageS>600?T.stale(Math.floor(ageS/60)):"");
   $("blocks").innerHTML=(snap.blocks||[]).map(b=>"<tr><td>"+b.height+"</td><td class='hash'>"+b.hash+"</td><td>"+
     new Date(b.timestamp*1000).toISOString().replace("T"," ").slice(0,19)+"</td><td>"+b.tx_count+"</td></tr>").join("");
   tick();
@@ -72,7 +100,7 @@ function tick(){
   if(!snap||!snap.blocks||!snap.blocks.length)return;
   const last=snap.blocks[0].timestamp, target=snap.block_time_s||30;
   const remain=Math.max(0,last+target-Math.floor(Date.now()/1000));
-  document.getElementById("countdown").textContent=remain>0?remain+" 秒":"随时出块…";
+  document.getElementById("countdown").textContent=remain>0?remain+T.s:T.any;
 }
 load();setInterval(load,15000);setInterval(tick,1000);
 </script></body></html>
