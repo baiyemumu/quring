@@ -1,0 +1,99 @@
+name: ci-tests
+# Quring CI: Python + Go test suites on every push / PR.
+# Added for audit readiness (OSTIF best-practices ch.04: CI-integrated
+# testing). The TLS stage-4 test needs OpenSSL 3.5 + oqs-provider +
+# the qam_tls_link helper and is exercised by the one-click package
+# smoke test instead; it is excluded here and that exclusion is
+# deliberate, not silent.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LIBOQS_VER: "0.16.0"
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache liboqs build
+        id: liboqs-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/oqs-install
+          key: liboqs-${{ env.LIBOQS_VER }}-ubuntu-22.04-shared
+
+      - name: Build liboqs (shared, lib only)
+        if: steps.liboqs-cache.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install -q ninja
+          git clone -q --depth 1 -b "$LIBOQS_VER" \
+            https://github.com/open-quantum-safe/liboqs /tmp/liboqs
+          cmake -S /tmp/liboqs -B /tmp/liboqs/build -GNinja \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+            -DOQS_BUILD_ONLY_LIB=ON \
+            -DCMAKE_INSTALL_PREFIX="$HOME/oqs-install"
+          cmake --build /tmp/liboqs/build -j4
+          cmake --install /tmp/liboqs/build
+
+      - name: Install Python dependencies
+        working-directory: implementations/python
+        run: python -m pip install -r requirements.txt
+
+      - name: Run Python test suite
+        working-directory: implementations/python
+        env:
+          LD_LIBRARY_PATH: /home/runner/oqs-install/lib
+          OQS_INSTALL_PATH: /home/runner/oqs-install
+        run: |
+          python -m pytest -q tests \
+            --ignore=tests/test_stage4_tls.py \
+            -p no:cacheprovider
+
+  go-tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: implementations/go/go.mod
+
+      - name: Cache liboqs build
+        id: liboqs-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/oqs-install
+          key: liboqs-${{ env.LIBOQS_VER }}-ubuntu-22.04-shared
+
+      - name: Build liboqs (shared, lib only)
+        if: steps.liboqs-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m pip install -q ninja
+          git clone -q --depth 1 -b "$LIBOQS_VER" \
+            https://github.com/open-quantum-safe/liboqs /tmp/liboqs
+          cmake -S /tmp/liboqs -B /tmp/liboqs/build -GNinja \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+            -DOQS_BUILD_ONLY_LIB=ON \
+            -DCMAKE_INSTALL_PREFIX="$HOME/oqs-install"
+          cmake --build /tmp/liboqs/build -j4
+          cmake --install /tmp/liboqs/build
+
+      - name: Run Go vet + tests
+        working-directory: implementations/go
+        env:
+          OQS_ROOT: /home/runner/oqs-install
+        run: bash scripts/build.sh test
