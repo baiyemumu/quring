@@ -1,0 +1,18 @@
+# Dependabot: weekly dependency update PRs.
+# Quring is in public review; dependency bumps that touch consensus,
+# signatures, or packaging still pass the review gates in AGENTS.md
+# before merging -- Dependabot only opens the PR.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "pip"
+    directory: "/implementations/python"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "gomod"
+    directory: "/implementations/go"
+    schedule:
+      interval: "weekly"
