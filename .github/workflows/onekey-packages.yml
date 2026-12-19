@@ -98,7 +98,7 @@ jobs:
 
       - name: Publish to Release (tag builds only)
         if: startsWith(github.ref, 'refs/tags/onekey-v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             ${{ matrix.pkg }}.zip*
