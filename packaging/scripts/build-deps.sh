@@ -61,13 +61,25 @@ if [ "$RUNNER_OS" = "Windows" ]; then
   # and verify link really is Microsoft's before building anything.
   CL_PATH="$(command -v cl || true)"
   [ -n "$CL_PATH" ] || { echo "::error::cl.exe not on PATH (msvc-dev-cmd step missing?)" >&2; exit 1; }
-  export PATH="$(dirname "$CL_PATH"):$PATH"
+  MSVC_BIN="$(dirname "$CL_PATH")"
+  export PATH="$MSVC_BIN:$PATH"
   hash -r
-  if ! link /? 2>&1 | grep -qi "Microsoft"; then
-    echo "::error::link resolves to $(command -v link), not MSVC link.exe" >&2
+  # Deterministic check, no invoking link with a slash argument:
+  # run #9, link already resolved to the MSVC dir, but Git Bash/MSYS
+  # path conversion rewrites "/?" into a filesystem path, MSVC
+  # link.exe then errors without printing "Microsoft", and the old
+  # `link /? | grep Microsoft` guard false-positived on the correct
+  # linker (annotation: "link resolves to .../MSVC/.../link, not
+  # MSVC link.exe"). Git Bash also strips the .exe suffix in
+  # `command -v` output, so compare against both spellings.
+  LINK_PATH="$(command -v link || true)"
+  if [ ! -x "$MSVC_BIN/link.exe" ] || \
+     { [ "$LINK_PATH" != "$MSVC_BIN/link" ] && \
+       [ "$LINK_PATH" != "$MSVC_BIN/link.exe" ]; }; then
+    echo "::error::link resolves to $LINK_PATH, not $MSVC_BIN/link.exe" >&2
     exit 1
   fi
-  echo "::notice::MSVC link: $(command -v link)"
+  echo "::notice::MSVC link: $LINK_PATH"
 fi
 mkdir -p "$PKG/lib" "$PKG/openssl/bin" "$PKG/openssl/lib64/ossl-modules" "$PKG/bin" build
 EXE=""; SO="so"; [ "$RUNNER_OS" = "Windows" ] && { EXE=".exe"; SO="dll"; }

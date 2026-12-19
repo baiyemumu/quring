@@ -16,15 +16,26 @@
  * Functions return 0 on success, negative on error (-1: no light client
  * initialised / init failed; -2: compute failed).
  */
+#include <pthread.h>
 #include <stdint.h>
 #include <string.h>
 #include "ethash.h"
 #include "internal.h"
 
 static ethash_light_t g_light = NULL;
-static uint64_t g_block = 0;
+/* Cache identity is the EPOCH (block / 30000), not the exact block:
+ * keying on the exact block rebuilt the 16 MiB light cache on every
+ * height change (regtest miner: every block), and two threads at
+ * different heights thrashed each other's handler. */
+static uint64_t g_epoch = 0;
 static ethash_full_t g_full = NULL;
-static uint64_t g_full_block = 0;
+static uint64_t g_full_epoch = 0;
+/* The globals above are shared by every Python thread (miner search,
+ * validation, tests). Without a lock, one thread's init/free could
+ * delete the handler another thread is computing on. Serialize all
+ * entry points; light compute is sub-millisecond in C. */
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+#define EPOCH_OF(block) ((block) / 30000)
 
 static int full_progress_cb(unsigned pct)
 {
@@ -32,7 +43,7 @@ static int full_progress_cb(unsigned pct)
     return 0; /* 0 = continue DAG generation */
 }
 
-void qam_ethash_full_free(void)
+static void full_free_locked(void)
 {
     if (g_full) {
         ethash_full_delete(g_full);
@@ -40,16 +51,20 @@ void qam_ethash_full_free(void)
     }
 }
 
-int qam_ethash_init(uint64_t block_number)
+void qam_ethash_full_free(void)
 {
-    if (g_light && g_block == block_number)
+    pthread_mutex_lock(&g_lock);
+    full_free_locked();
+    pthread_mutex_unlock(&g_lock);
+}
+
+static int init_locked(uint64_t block_number)
+{
+    if (g_light && g_epoch == EPOCH_OF(block_number))
         return 0;
     /* The full DAG (if built) references the light handler: drop it
      * before the light handler is replaced. */
-    if (g_full) {
-        ethash_full_delete(g_full);
-        g_full = NULL;
-    }
+    full_free_locked();
     if (g_light) {
         ethash_light_delete(g_light);
         g_light = NULL;
@@ -57,16 +72,28 @@ int qam_ethash_init(uint64_t block_number)
     g_light = ethash_light_new(block_number);
     if (!g_light)
         return -1;
-    g_block = block_number;
+    g_epoch = EPOCH_OF(block_number);
     return 0;
+}
+
+int qam_ethash_init(uint64_t block_number)
+{
+    int rc;
+    pthread_mutex_lock(&g_lock);
+    rc = init_locked(block_number);
+    pthread_mutex_unlock(&g_lock);
+    return rc;
 }
 
 void qam_ethash_free(void)
 {
+    pthread_mutex_lock(&g_lock);
+    full_free_locked();
     if (g_light) {
         ethash_light_delete(g_light);
         g_light = NULL;
     }
+    pthread_mutex_unlock(&g_lock);
 }
 
 /* ---- full-DAG path (Stage 4 lane 2) --------------------------------- */
@@ -78,19 +105,24 @@ void qam_ethash_free(void)
 
 int qam_ethash_full_init(uint64_t block_number)
 {
-    if (g_full && g_full_block == block_number)
+    int rc = 0;
+    pthread_mutex_lock(&g_lock);
+    if (g_full && g_full_epoch == EPOCH_OF(block_number)) {
+        pthread_mutex_unlock(&g_lock);
         return 0;
-    if (g_full) {
-        ethash_full_delete(g_full);
-        g_full = NULL;
     }
-    if (qam_ethash_init(block_number) != 0)
-        return -1;
-    g_full = ethash_full_new(g_light, full_progress_cb);
-    if (!g_full)
-        return -1;
-    g_full_block = block_number;
-    return 0;
+    full_free_locked();
+    if (init_locked(block_number) != 0)
+        rc = -1;
+    else {
+        g_full = ethash_full_new(g_light, full_progress_cb);
+        if (!g_full)
+            rc = -1;
+        else
+            g_full_epoch = EPOCH_OF(block_number);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return rc;
 }
 
 int qam_ethash_full_compute(const uint8_t header[32], uint64_t nonce,
@@ -98,22 +130,30 @@ int qam_ethash_full_compute(const uint8_t header[32], uint64_t nonce,
 {
     ethash_h256_t h;
     ethash_return_value_t r;
-    if (!g_full)
+    pthread_mutex_lock(&g_lock);
+    if (!g_full) {
+        pthread_mutex_unlock(&g_lock);
         return -1;
+    }
     memcpy(h.b, header, 32);
     r = ethash_full_compute(g_full, h, nonce);
     memcpy(mix, r.mix_hash.b, 32);
     memcpy(result, r.result.b, 32);
+    pthread_mutex_unlock(&g_lock);
     return r.success ? 0 : -2;
 }
 
 int qam_ethash_dag_item(uint32_t idx, uint8_t out[64])
 {
     node item;
-    if (!g_light)
+    pthread_mutex_lock(&g_lock);
+    if (!g_light) {
+        pthread_mutex_unlock(&g_lock);
         return -1;
+    }
     ethash_calculate_dag_item(&item, idx, g_light);
     memcpy(out, item.bytes, 64);
+    pthread_mutex_unlock(&g_lock);
     return 0;
 }
 
@@ -122,12 +162,16 @@ int qam_ethash_light_compute(const uint8_t header[32], uint64_t nonce,
 {
     ethash_h256_t h;
     ethash_return_value_t r;
-    if (!g_light)
+    pthread_mutex_lock(&g_lock);
+    if (!g_light) {
+        pthread_mutex_unlock(&g_lock);
         return -1;
+    }
     memcpy(h.b, header, 32);
     r = ethash_light_compute(g_light, h, nonce);
     memcpy(mix, r.mix_hash.b, 32);
     memcpy(result, r.result.b, 32);
+    pthread_mutex_unlock(&g_lock);
     return r.success ? 0 : -2;
 }
 

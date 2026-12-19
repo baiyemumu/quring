@@ -75,6 +75,11 @@ class Miner:
         self.regtest_interval = regtest_interval
         self.on_mined = on_mined  # callable(Block) 广播等
         self.attempts = 0
+        # 最近一次挖矿异常（线程存活诊断）：_loop 捕获异常后记录
+        # 并重试，绝不让矿工线程静默死亡——CI 上 A 高度恒 0 时
+        # 无任何线索（线程异常只进 pytest 的 threadexception 捕获，
+        # 断言信息里看不到）。
+        self.last_error: str | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_block_time = 0.0
@@ -243,9 +248,22 @@ class Miner:
                 if wait > 0:
                     self._stop.wait(min(wait, 0.5))
                     continue
-            mined = self.mine_one(deadline=time.time() + 30)
+            try:
+                mined = self.mine_one(deadline=time.time() + 30)
+            except Exception as e:  # noqa: BLE001
+                # 矿工线程绝不因单次异常静默死亡：记录 + 日志 +
+                # 退避重试。瞬时故障（C 后端竞态、广播/校验异常）
+                # 不应让节点永远停在高度 0 且无诊断信息。
+                self.last_error = f"{type(e).__name__}: {e}"
+                log.exception("miner loop error (retrying): %s", e)
+                self._stop.wait(1.0)
+                continue
             if mined is None and not self._stop.is_set():
                 self._stop.wait(0.2)
+
+    @property
+    def thread_alive(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
 
     def stop(self) -> None:
         self._stop.set()

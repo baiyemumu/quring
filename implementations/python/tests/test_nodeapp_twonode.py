@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from qam_node.consensus import ethash_c
 from qam_node.nodeapp.app import NodeApp
 from qam_node.nodeapp.chain import HOOKS_LANDED
 from qam_node.nodeapp.settings import NodeSettings
@@ -30,21 +31,30 @@ def test_two_node_regtest_sync(tmp_path):
     app_a.start()
     app_b = None
     try:
-        seed = f"127.0.0.1:{app_a.settings.listen_port}"
-        app_b = NodeApp(_settings(tmp_path / "b", seeds=[seed]))
-        app_b.start()
-        # 等 A 至少挖到 2 块（首块含 Ethash cache 懒建，放宽超时）。
-        # 不要等 B 追平 A 才停矿：regtest 0.2s/块时 A 产块快于 B
-        # 经 TLS 同步的速度，B>=A 的瞬间可能永不出现，180s 里 A
-        # 挖出上百块，停矿后 B 也追不平（CI 慢 runner 上必现）。
-        # 先确认 A 挖到 2 块就停矿，再等 B 追平到同一 tip。
+        # 先让 A 单独挖到 2 块再启动 B：本测试验的是 B 经种子
+        # hello+getblocks 追赶已有链（IBD），不是边挖边 gossip。
+        # B 先启动时其 TLS/gossip 线程与 A 矿工线程并发争抢
+        # （C Ethash 全局 handler、chain.lock、GIL），CI 慢
+        # runner 上出现过 A 高度恒 0 直到超时。不要等 B 追平
+        # A 才停矿：regtest 0.2s/块时 A 产块快于 B 同步，
+        # B>=A 的瞬间可能永不出现，停矿后 B 也追不平。
         deadline = time.time() + 180
         while time.time() < deadline and app_a.chain.height < 2:
             time.sleep(0.5)
-        assert app_a.chain.height >= 2, "A did not mine 2 blocks in time"
+        miner = app_a.miner
+        assert app_a.chain.height >= 2, (
+            "A did not mine 2 blocks in time: "
+            f"height={app_a.chain.height} "
+            f"miner_attempts={miner.attempts if miner else None} "
+            f"miner_thread_alive={miner.thread_alive if miner else None} "
+            f"miner_last_error={miner.last_error if miner else None} "
+            f"ethash_backend={ethash_c.backend_name()}")
         if app_a.miner is not None:
             app_a.miner.stop()
             app_a.miner = None
+        seed = f"127.0.0.1:{app_a.settings.listen_port}"
+        app_b = NodeApp(_settings(tmp_path / "b", seeds=[seed]))
+        app_b.start()
         deadline = time.time() + 60
         while time.time() < deadline and \
                 app_b.chain.height < app_a.chain.height:
