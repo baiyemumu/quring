@@ -54,6 +54,20 @@ if [ "$RUNNER_OS" = "Windows" ]; then
   export PATH="/c/Strawberry/perl/bin:/c/Program Files/NASM:$PATH"
   PERL="/c/Strawberry/perl/bin/perl.exe"
   [ -x "$PERL" ] || { echo "Strawberry perl not found at $PERL" >&2; exit 1; }
+  # Git Bash ships GNU coreutils link.exe (/usr/bin/link) which
+  # shadows MSVC link.exe in PATH order; OpenSSL's nmake then calls
+  # the GNU hardlink tool and the link step dies (run #8). Put the
+  # MSVC bin dir (where cl.exe lives, set up by msvc-dev-cmd) first
+  # and verify link really is Microsoft's before building anything.
+  CL_PATH="$(command -v cl || true)"
+  [ -n "$CL_PATH" ] || { echo "::error::cl.exe not on PATH (msvc-dev-cmd step missing?)" >&2; exit 1; }
+  export PATH="$(dirname "$CL_PATH"):$PATH"
+  hash -r
+  if ! link /? 2>&1 | grep -qi "Microsoft"; then
+    echo "::error::link resolves to $(command -v link), not MSVC link.exe" >&2
+    exit 1
+  fi
+  echo "::notice::MSVC link: $(command -v link)"
 fi
 mkdir -p "$PKG/lib" "$PKG/openssl/bin" "$PKG/openssl/lib64/ossl-modules" "$PKG/bin" build
 EXE=""; SO="so"; [ "$RUNNER_OS" = "Windows" ] && { EXE=".exe"; SO="dll"; }
@@ -175,6 +189,16 @@ if [ "${#SSL_LIBS[@]}" -eq 0 ]; then
 fi
 for f in "${SSL_LIBS[@]}"; do copy_file "$f" "$PKG/openssl/lib64"; done
 echo "::notice::openssl libs: $(ls "$PKG/openssl/lib64" | tr '\n' ' ')"
+# Headers too: consumers rebuild qam_tls_link against $PKG/openssl
+# (QAM_OPENSSL35), and without include/ gcc silently falls back to
+# system OpenSSL 3.0 headers, which lack the RFC 7250 RPK
+# declarations (SSL_get0_peer_rpk etc.) and break the Go helper
+# build in CI. Ship the exact 3.5.10 headers the libs came from.
+mkdir -p "$PKG/openssl/include/openssl"
+for h in build/ossl-install/include/openssl/*.h; do
+  copy_file "$h" "$PKG/openssl/include/openssl"
+done
+echo "::notice::openssl headers: $(ls "$PKG/openssl/include/openssl" | wc -l) files"
 # Windows: DLL location varies (bin/, lib/, build root); search the
 # whole install + build tree instead of assuming bin/ (run #5).
 if [ "$RUNNER_OS" = "Windows" ]; then

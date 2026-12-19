@@ -33,15 +33,15 @@ def test_two_node_regtest_sync(tmp_path):
         seed = f"127.0.0.1:{app_a.settings.listen_port}"
         app_b = NodeApp(_settings(tmp_path / "b", seeds=[seed]))
         app_b.start()
-        # 等 A 至少挖到 2 块、B 追上（首块含 Ethash cache 懒建，放宽超时）。
+        # 等 A 至少挖到 2 块（首块含 Ethash cache 懒建，放宽超时）。
+        # 不要等 B 追平 A 才停矿：regtest 0.2s/块时 A 产块快于 B
+        # 经 TLS 同步的速度，B>=A 的瞬间可能永不出现，180s 里 A
+        # 挖出上百块，停矿后 B 也追不平（CI 慢 runner 上必现）。
+        # 先确认 A 挖到 2 块就停矿，再等 B 追平到同一 tip。
         deadline = time.time() + 180
-        while time.time() < deadline:
-            if app_a.chain.height >= 2 and \
-                    app_b.chain.height >= app_a.chain.height:
-                break
+        while time.time() < deadline and app_a.chain.height < 2:
             time.sleep(0.5)
         assert app_a.chain.height >= 2, "A did not mine 2 blocks in time"
-        # 停 A 矿工，等 B 追平到同一 tip。
         if app_a.miner is not None:
             app_a.miner.stop()
             app_a.miner = None
