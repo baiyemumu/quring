@@ -7,7 +7,24 @@ set -euo pipefail
 # public annotations API even without log access).
 set -E
 STAGE="init"
-trap 'echo "::error::build-deps failed stage=$STAGE line $LINENO: $BASH_COMMAND"' ERR
+# Annotation to stderr, never stdout: run #7 Linux/macOS, find on a
+# missing bin/ dir failed inside a process substitution, the ERR trap
+# printed to stdout, and the annotation text was captured as a
+# filename ("sort pollution") that copy_file then tried to copy.
+trap 'echo "::error::build-deps failed stage=$STAGE line $LINENO: $BASH_COMMAND" >&2' ERR
+# List matching files under dirs that exist; a missing dir (bin/ on
+# unix, lib64/ vs lib/) is normal, not an error, and must not trip
+# the ERR trap inside a process substitution.
+list_libs() {  # list_libs <maxdepth> <name-pattern>... -- <dir>...
+  local depth="$1"; shift
+  local pats=() dirs=()
+  while [ "$1" != "--" ]; do pats+=(-name "$1" -o); shift; done
+  shift; unset 'pats[${#pats[@]}-1]'
+  for d in "$@"; do [ -d "$d" ] && dirs+=("$d"); done
+  [ "${#dirs[@]}" -eq 0 ] && return 0
+  find "${dirs[@]}" -maxdepth "$depth" \( -type f -o -type l \) \
+    \( "${pats[@]}" \) 2>/dev/null | sort || true
+}
 # Idempotent single-file copy (run #6): duplicate basenames across
 # bin/+lib/ and install+build trees, symlink chains, and read-only
 # destinations from earlier cp -a all killed plain cp -f/-L on at
@@ -62,10 +79,8 @@ cmake --install build/liboqs/build
 # only regular files (run #3) left the package without that name and the
 # node could not boot. cp -L dereferences so every name lands as a file.
 OQS_LIBS=()
-while IFS= read -r f; do OQS_LIBS+=("$f"); done < <(
-  find build/oqs-install/bin build/oqs-install/lib -maxdepth 1 \
-    \( -type f -o -type l \) \
-    \( -name "*oqs*.$SO" -o -name "*oqs*.$SO.*" \) 2>/dev/null | sort)
+while IFS= read -r f; do [ -n "$f" ] && OQS_LIBS+=("$f"); done < <(
+  list_libs 1 "*oqs*.$SO" "*oqs*.$SO.*" -- build/oqs-install/bin build/oqs-install/lib)
 if [ "${#OQS_LIBS[@]}" -eq 0 ]; then
   echo "liboqs shared library not found under build/oqs-install; tree:" >&2
   find build/oqs-install -type f >&2
@@ -102,7 +117,7 @@ STAGE="openssl"
 curl -sfL "https://www.openssl.org/source/openssl-$OPENSSL_VER.tar.gz" | tar xz -C build
 cd "build/openssl-$OPENSSL_VER"
 case "$RUNNER_OS" in
-  Windows) "$PERL" Configure VC-WIN64A --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
+  Windows) "$PERL" Configure VC-WIN64A no-asm --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
   macOS)   ./Configure darwin64-arm64-cc --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
   *)       ./Configure linux-x86_64 --prefix="$ROOT/build/ossl-install" --openssldir="$ROOT/build/ossl-install/ssl" ;;
 esac
@@ -111,8 +126,20 @@ esac
 # suppresses the ERR trap, so run #6 Linux/macOS failures carried
 # no ::error:: annotation naming the stage.
 if [ "$RUNNER_OS" = "Windows" ]; then
-  nmake -s
-  nmake -s install_sw
+  # no-asm above: NASM via choco was unverifiable (output suppressed)
+  # and nmake died at run #7 with no readable log; asm speed is
+  # irrelevant for the TLS helper. On failure, surface the log tail
+  # as annotations (public API readable without log access).
+  if ! nmake > "$ROOT/build/nmake.log" 2>&1; then
+    tail -n 40 "$ROOT/build/nmake.log" | while IFS= read -r l; do
+      echo "::error::nmake: ${l//%/%25}" >&2; done
+    exit 1
+  fi
+  if ! nmake install_sw > "$ROOT/build/nmake-install.log" 2>&1; then
+    tail -n 40 "$ROOT/build/nmake-install.log" | while IFS= read -r l; do
+      echo "::error::nmake install_sw: ${l//%/%25}" >&2; done
+    exit 1
+  fi
 else
   make -s -j4
   make -s install_sw
@@ -139,10 +166,8 @@ fi
 # run #6 line 130) could not overwrite, and && suppressed the trap.
 STAGE="openssl-libcopy"
 SSL_LIBS=()
-while IFS= read -r f; do SSL_LIBS+=("$f"); done < <(
-  find build/ossl-install/lib64 build/ossl-install/lib -maxdepth 1 \
-    \( -type f -o -type l \) \
-    \( -name "libssl*" -o -name "libcrypto*" \) 2>/dev/null | sort)
+while IFS= read -r f; do [ -n "$f" ] && SSL_LIBS+=("$f"); done < <(
+  list_libs 1 "libssl*" "libcrypto*" -- build/ossl-install/lib64 build/ossl-install/lib)
 if [ "${#SSL_LIBS[@]}" -eq 0 ]; then
   echo "::error::no libssl/libcrypto under build/ossl-install; tree follows"
   find build/ossl-install -maxdepth 2 >&2 || true
@@ -154,9 +179,8 @@ echo "::notice::openssl libs: $(ls "$PKG/openssl/lib64" | tr '\n' ' ')"
 # whole install + build tree instead of assuming bin/ (run #5).
 if [ "$RUNNER_OS" = "Windows" ]; then
   SSL_DLLS=()
-  while IFS= read -r f; do SSL_DLLS+=("$f"); done < <(
-    find build/ossl-install "build/openssl-$OPENSSL_VER" -maxdepth 3 -type f \
-      \( -name "libssl*.dll" -o -name "libcrypto*.dll" \) 2>/dev/null)
+  while IFS= read -r f; do [ -n "$f" ] && SSL_DLLS+=("$f"); done < <(
+    list_libs 3 "libssl*.dll" "libcrypto*.dll" -- build/ossl-install "build/openssl-$OPENSSL_VER")
   if [ "${#SSL_DLLS[@]}" -eq 0 ]; then
     echo "::error::OpenSSL DLLs not found; tree follows"
     find build/ossl-install -type f >&2 || true
@@ -188,8 +212,8 @@ cmake -S build/oqs-provider -B build/oqs-provider/build -GNinja \
 cmake --build build/oqs-provider/build -j4
 cmake --install build/oqs-provider/build
 PROV_LIBS=()
-while IFS= read -r f; do PROV_LIBS+=("$f"); done < <(
-  find build/ossl-install -name "oqsprovider.*" -type f 2>/dev/null)
+while IFS= read -r f; do [ -n "$f" ] && PROV_LIBS+=("$f"); done < <(
+  list_libs 4 "oqsprovider.*" -- build/ossl-install)
 if [ "${#PROV_LIBS[@]}" -eq 0 ]; then
   echo "::error::oqsprovider module not found under build/ossl-install"
   find build/ossl-install -maxdepth 3 >&2 || true
