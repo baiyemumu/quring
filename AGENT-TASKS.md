@@ -97,6 +97,31 @@
 - **Acceptance:** demo transcript from clean machine to first submitted
   share/block, with every agent action logged and reversible.
 
+### T-13 · Fuzz the parsers (M)
+- **Problem:** no fuzzing exists anywhere in the tree (audit-readiness
+  gap, OSTIF best-practices ch.04). Every byte a peer sends is parsed
+  by hand-written code: transaction/block/header deserialization,
+  gossip payload decoding, §15 announcement parsing, RPC JSON input.
+  A parser crash or silent mis-parse is a consensus bug with extra
+  steps.
+- **Targets, in priority order:** (1) tx/block/header binary parsers
+  in `implementations/python/qam_node/`; (2) gossip encode/decode;
+  (3) OP_ANNOUNCE / announcement canonical parsing; (4) Go mirrors
+  of the same (`implementations/go/internal/`).
+- **Method:** Atheris (libFuzzer) or Hypothesis stateful/property
+  tests for Python; native `go test -fuzz` for Go. Seed corpus from
+  existing test vectors/fixtures. Run each target ≥1 CPU-hour,
+  report coverage and exec/s. Resource cap: single machine, no
+  seed-node contact, regtest only.
+- **Acceptance:** harness + seed corpus committed under
+  `implementations/python/tests/fuzz/` (or Go `*_fuzz_test.go`),
+  reproduction command a stranger can run, crash corpus (if any)
+  minimized with regression tests, and a written verdict per target:
+  clean at stated budget, or findings filed via the private channel
+  in `SECURITY.md`. A reproducible crash counts as success.
+- **Gate:** findings go through `SECURITY.md` disclosure, not a
+  public issue with a live exploit against the testnet seed.
+
 ## Standing bounties (honour only)
 
 - **Break the difficulty formula again.** F322 came from exactly this.
