@@ -55,9 +55,11 @@ fi
 # duplicate basenames across bin/ + lib/ and on symlink chains whose
 # dereferenced targets collide; per-file forced copy cannot.
 for f in "${OQS_LIBS[@]}"; do
-  cp -Lf "$f" "$PKG/lib/$(basename "$f")" || {
+  dest="$PKG/lib/$(basename "$f")"
+  rm -f "$dest"
+  cp -L "$f" "$dest" && chmod u+w "$dest" || {
     echo "liboqs copy failed for $f; install tree:" >&2
-    ls -la build/oqs-install/bin build/oqs-install/lib >&2
+    find build/oqs-install -maxdepth 2 >&2 || true
     exit 1
   }
 done
@@ -112,15 +114,24 @@ for d in lib64 lib; do
   [ -d "build/ossl-install/$d" ] && cp -a "build/ossl-install/$d"/libssl* "$PKG/openssl/lib64/" \
     && cp -a "build/ossl-install/$d"/libcrypto* "$PKG/openssl/lib64/" && break
 done
-# Windows: install_sw puts libssl/libcrypto DLLs in bin/ (only .lib in
-# lib/); the TLS helper and provider need the DLLs next to the modules.
+# Windows: DLL location varies (bin/, lib/, build root); search the
+# whole install + build tree instead of assuming bin/ (run #5).
 if [ "$RUNNER_OS" = "Windows" ]; then
-  cp build/ossl-install/bin/libssl*.dll build/ossl-install/bin/libcrypto*.dll \
-     "$PKG/openssl/lib64/"
-  cp build/ossl-install/bin/libssl*.dll build/ossl-install/bin/libcrypto*.dll \
-     "$PKG/openssl/bin/"
-  cp build/ossl-install/bin/libssl*.dll build/ossl-install/bin/libcrypto*.dll \
-     "$PKG/bin/"
+  SSL_DLLS=()
+  while IFS= read -r f; do SSL_DLLS+=("$f"); done < <(
+    find build/ossl-install "build/openssl-$OPENSSL_VER" -maxdepth 3 -type f \
+      \( -name "libssl*.dll" -o -name "libcrypto*.dll" \) 2>/dev/null | sort -u)
+  if [ "${#SSL_DLLS[@]}" -eq 0 ]; then
+    echo "::error::OpenSSL DLLs not found; tree follows"
+    find build/ossl-install -type f >&2 || true
+    exit 1
+  fi
+  for f in "${SSL_DLLS[@]}"; do
+    cp -f "$f" "$PKG/openssl/lib64/"
+    cp -f "$f" "$PKG/openssl/bin/"
+    cp -f "$f" "$PKG/bin/"
+  done
+  echo "::notice::openssl DLLs: ${SSL_DLLS[*]}"
 fi
 
 echo "::notice::stage openssl done"
