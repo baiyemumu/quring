@@ -13,7 +13,7 @@ dependencies = [
     # liboqs-python 0.16.0.2 / liboqs 0.16.0.
     # 注意：liboqs-python 是 liboqs C 库的 Python 绑定，pip 安装时须系统已装 liboqs
     # 共享库（或随 wheel 附带）；见 README “依赖与 liboqs 获取方式”一节。
-    "liboqs-python==0.16.0.2",
+    "liboqs-python==0.17.0",
     # Stage 2 lane 1：Ethash 参考实现用原始 Keccak（Crypto.Hash.keccak）。
     "pycryptodome==4.7.0",
     # 简单测试网钱包（2026-12-11）：密钥文件 Argon2id 64MiB/3/1（设计值）。
