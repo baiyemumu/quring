@@ -7,6 +7,14 @@ name: ci-tests
 # (generated, not committed). All are built here from the same
 # packaging/scripts/build-deps.sh the one-click packages use, so CI
 # tests what ships. No test file is excluded.
+# v3 (2026-12-19): go-tests QAM_OPENSSL35 pointed at the package
+# dir /tmp/qpkg/openssl, which had libs but no include/ headers;
+# the Go helper rebuild fell back to system OpenSSL 3.0 headers
+# without RFC 7250 RPK declarations and failed. Point it at the
+# real install prefix build/ossl-install (bin+lib64+include+
+# oqs-provider module). build-deps.sh now also ships headers in
+# the package, and Go _tls_c/build.sh fails closed without RPK
+# headers instead of silently using system ones.
 on:
   push:
     branches: [main]
@@ -63,6 +71,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: implementations/go/go.mod
+          cache-dependency-path: implementations/go/go.sum
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -87,5 +96,7 @@ jobs:
         working-directory: implementations/go
         env:
           OQS_ROOT: ${{ github.workspace }}/build/oqs-install
-          QAM_OPENSSL35: /tmp/qpkg/openssl
+          # Real install prefix with headers; /tmp/qpkg/openssl is
+          # the libs-only package layout (see v3 note at top).
+          QAM_OPENSSL35: ${{ github.workspace }}/build/ossl-install
         run: bash scripts/build.sh test
