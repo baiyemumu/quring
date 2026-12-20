@@ -69,7 +69,7 @@ Design draft v7.26 SHA-256: `1e9b53cfc0e38c91ff6c4ec8b5d6061257aefd3c5e4bbac57fe
 
 Design draft v7.27 SHA-256: `99c2550843dfd88caa6a5caefbe832a632f64f10c9f493e260090981febfef3d`
 
-SHA256SUMS SHA-256: `c139a8458dcfd6ad81514670778455abb8ce490743f3fa22fc5a2ebb42639fbb`
+SHA256SUMS SHA-256: `4a6cdef1ca61dfafedf0851d7ad4105a4068412635c05f9bccac0146d71f5ee2`
 
 Design draft OpenTimestamps proof SHA-256: `e49e18f37939a93fe65b9b325a097306eb74fc993a288acaab57ca422726d080`
 

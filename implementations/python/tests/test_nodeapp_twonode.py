@@ -48,6 +48,7 @@ def test_two_node_regtest_sync(tmp_path):
             f"miner_attempts={miner.attempts if miner else None} "
             f"miner_thread_alive={miner.thread_alive if miner else None} "
             f"miner_last_error={miner.last_error if miner else None} "
+            f"miner_last_reject={miner.last_reject if miner else None} "
             f"ethash_backend={ethash_c.backend_name()}")
         if app_a.miner is not None:
             app_a.miner.stop()
@@ -59,7 +60,12 @@ def test_two_node_regtest_sync(tmp_path):
         while time.time() < deadline and \
                 app_b.chain.height < app_a.chain.height:
             time.sleep(0.5)
-        assert app_b.chain.height == app_a.chain.height
+        assert app_b.chain.height == app_a.chain.height, (
+            f"B did not sync: b_height={app_b.chain.height} "
+            f"a_height={app_a.chain.height} "
+            f"b_peers={app_b.peers.peer_count} "
+            f"b_handshakes_failed={app_b.peers.handshakes_failed} "
+            f"a_peers={app_a.peers.peer_count}")
         assert app_b.chain.tip_hash == app_a.chain.tip_hash
         assert app_b.peers.peer_count >= 1
     finally:

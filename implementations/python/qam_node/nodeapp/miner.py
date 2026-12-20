@@ -80,6 +80,7 @@ class Miner:
         # 无任何线索（线程异常只进 pytest 的 threadexception 捕获，
         # 断言信息里看不到）。
         self.last_error: str | None = None
+        self.last_reject: str | None = None  # accept_block 拒绝原因（非异常）
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_block_time = 0.0
@@ -213,6 +214,7 @@ class Miner:
         status, reason = self.chain.accept_block(
             mined, enforce_past_lag=True, source="self-mined")
         if status != "accepted":
+            self.last_reject = f"{status}: {reason}"
             log.warning("self-mined block h=%d not accepted: %s %s",
                         mined.header.height, status, reason)
             return None

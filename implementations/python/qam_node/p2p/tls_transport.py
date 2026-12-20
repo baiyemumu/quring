@@ -309,11 +309,19 @@ class TLSConnection:
             # NOTE: pass_fds keeps the socket at its OWN fd number in
             # the child (it does NOT renumber it to 3), so the helper
             # must be told the real number.
+            if os.name == "nt":
+                # pass_fds is unsupported on Windows. Make the Winsock
+                # handle inheritable instead; the helper receives the
+                # same handle value via --fd and WSAStartup()s itself.
+                self.sock.set_inheritable(True)
+                popen_kw = {}
+            else:
+                popen_kw = {"pass_fds": (self.sock.fileno(),)}
             self._proc = subprocess.Popen(
                 argv,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, pass_fds=(self.sock.fileno(),),
-                env=_helper_env(), close_fds=True)
+                stderr=subprocess.PIPE,
+                env=_helper_env(), close_fds=True, **popen_kw)
         except Exception:
             self._cleanup_files()
             raise
