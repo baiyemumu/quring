@@ -36,7 +36,48 @@ find "$PKG/app" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null
 # GPU miner: CUDA on Linux/Windows; macOS has no CUDA -> CPU mining only
 if [ "${HAS_CUDA:-false}" = "true" ]; then
   cp implementations/python/tools/gpu-miner/qam-gpu-miner.py "$PKG/bin/"
-  if ! nvcc -O3 -o "$PKG/bin/ethash_cuda_mine$EXE" \
+  NVCC_EXTRA=()
+  if [ "$RUNNER_OS" = "Windows" ]; then
+    # CUDA 12.4 nvcc only supports VS2017-2022 host compilers. The
+    # windows-latest runner now ships VS2026/MSVC 14.52, which nvcc
+    # rejects with C1189 (onekey run #12), and -allow-unsupported-compiler
+    # is not a fix (cudafe++ crashes on MSVC 14.52). Use a VS2022 toolset
+    # for nvcc only: reuse one if present (e.g. windows-2022 runner),
+    # otherwise install just the VC x64 tools component. The rest of the
+    # build keeps using the runner's default MSVC.
+    find_vs2022_cl() {
+      ls -d "/c/Program Files/Microsoft Visual Studio/2022"/*/VC/Tools/MSVC/*/bin/Hostx64/x64/cl.exe \
+            "/c/Program Files (x86)/Microsoft Visual Studio/2022"/*/VC/Tools/MSVC/*/bin/Hostx64/x64/cl.exe \
+            2>/dev/null | sort | tail -n 1
+    }
+    VS2022_CL="$(find_vs2022_cl || true)"
+    if [ -z "$VS2022_CL" ]; then
+      echo "::notice::no VS2022 toolset found; installing VC x64 tools for nvcc"
+      curl -fsSL -o vs_buildtools.exe https://aka.ms/vs/17/release/vs_buildtools.exe
+      rc=0
+      ./vs_buildtools.exe --quiet --wait --norestart \
+        --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 || rc=$?
+      # 3010 = success, reboot required (not needed for cl.exe use)
+      if [ "$rc" != "0" ] && [ "$rc" != "3010" ]; then
+        echo "::error::VS2022 build tools install failed rc=$rc" >&2; exit 1
+      fi
+      VS2022_CL="$(find_vs2022_cl || true)"
+    fi
+    if [ -z "$VS2022_CL" ]; then
+      echo "::error::VS2022 cl.exe still not found after install" >&2; exit 1
+    fi
+    VS2022_BIN="$(dirname "$VS2022_CL")"
+    VS2022_ROOT="$(dirname "$(dirname "$(dirname "$VS2022_BIN")")")"
+    echo "::notice::nvcc host compiler: $VS2022_CL"
+    # INCLUDE/LIB currently point at the runner MSVC (VS2026) headers/libs;
+    # put the VS2022 ones first so cl 19.4x does not parse 14.52 headers.
+    # Windows SDK entries already in INCLUDE/LIB stay after them.
+    export INCLUDE="$(cygpath -w "$VS2022_ROOT/include");${INCLUDE:-}"
+    export LIB="$(cygpath -w "$VS2022_ROOT/lib/x64");${LIB:-}"
+    export PATH="$VS2022_BIN:$PATH"
+    NVCC_EXTRA=(-ccbin "$(cygpath -w "$VS2022_BIN")")
+  fi
+  if ! nvcc -O3 "${NVCC_EXTRA[@]}" -o "$PKG/bin/ethash_cuda_mine$EXE" \
     implementations/python/tools/gpu-miner/ethash_cuda_mine.cu \
     -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 \
     -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 \
