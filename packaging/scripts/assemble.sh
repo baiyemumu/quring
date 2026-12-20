@@ -75,7 +75,23 @@ if [ "${HAS_CUDA:-false}" = "true" ]; then
     export INCLUDE="$(cygpath -w "$VS2022_ROOT/include");${INCLUDE:-}"
     export LIB="$(cygpath -w "$VS2022_ROOT/lib/x64");${LIB:-}"
     export PATH="$VS2022_BIN:$PATH"
-    NVCC_EXTRA=(-ccbin "$(cygpath -w "$VS2022_BIN")")
+    # Run #13: that alone was not enough. By default nvcc runs the MSVC
+    # environment-init batch file of the installation it detects (the
+    # newest, VS2026), which re-points INCLUDE/LIB at the 14.52 headers
+    # and cudafe++ then fails parsing them (type_traits static operator()).
+    # --use-local-env tells nvcc the cl.exe environment is already set up
+    # (above) and skips that batch file. Also re-point the VS env vars
+    # msvc-dev-cmd set to VS2026, and pass the VS2022 include/lib dirs
+    # explicitly, so no detection path can resurrect the 14.52 headers.
+    VS2022_INSTALL="$(dirname "$(dirname "$(dirname "$(dirname "$VS2022_ROOT")")")")"
+    export VSINSTALLDIR="$(cygpath -w "$VS2022_INSTALL")\\"
+    export VCINSTALLDIR="$(cygpath -w "$VS2022_INSTALL/VC")\\"
+    export VCToolsInstallDir="$(cygpath -w "$VS2022_ROOT")\\"
+    unset VSCMD_VER
+    echo "::notice::nvcc INCLUDE head: ${INCLUDE%%;*}"
+    NVCC_EXTRA=(--use-local-env -ccbin "$(cygpath -w "$VS2022_BIN")"
+      -I"$(cygpath -w "$VS2022_ROOT/include")"
+      -L"$(cygpath -w "$VS2022_ROOT/lib/x64")")
   fi
   if ! nvcc -O3 "${NVCC_EXTRA[@]}" -o "$PKG/bin/ethash_cuda_mine$EXE" \
     implementations/python/tools/gpu-miner/ethash_cuda_mine.cu \
