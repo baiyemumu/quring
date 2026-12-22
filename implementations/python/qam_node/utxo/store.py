@@ -116,7 +116,9 @@ class UtxoStore:
     # -- durability ------------------------------------------------------
 
     def _fsync_file(self) -> None:
-        fd = os.open(self.path, os.O_RDONLY)
+        # O_RDWR, not O_RDONLY: Windows FlushFileBuffers (os.fsync)
+        # requires a write-capable handle.
+        fd = os.open(self.path, os.O_RDWR)
         try:
             os.fsync(fd)
         finally:
@@ -124,6 +126,10 @@ class UtxoStore:
 
     @staticmethod
     def _fsync_dir(path: str) -> None:
+        if os.name == "nt":
+            # No directory fd on Windows (os.open(dir) -> Errno 13);
+            # the file was fsynced, NTFS journals the metadata update.
+            return
         fd = os.open(path, os.O_RDONLY)
         try:
             os.fsync(fd)

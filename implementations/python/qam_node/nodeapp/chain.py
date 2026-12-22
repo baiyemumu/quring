@@ -475,6 +475,12 @@ class ChainState:
                      self.chainwork, self.side_block_count)
 
     def _fsync_dir(self) -> None:
+        if os.name == "nt":
+            # Windows has no directory fd: os.open(dir) raises
+            # PermissionError (Errno 13) and FlushFileBuffers does not
+            # apply to directories. The file itself was fsynced before
+            # the atomic rename; NTFS journals the metadata update.
+            return
         fd = os.open(self.datadir, os.O_RDONLY)
         try:
             os.fsync(fd)
