@@ -229,6 +229,10 @@ func parseTxBody(body []byte) (*consensus.Transaction, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Guard against OOM panic on malicious uint32 counts (min 41 B/input).
+	if uint64(nIn) > uint64(len(body)-off)/41 {
+		return nil, errors.New("p2p: tx_body input count exceeds remaining bytes")
+	}
 	inputs := make([]consensus.TxInput, 0, nIn)
 	for i := uint32(0); i < nIn; i++ {
 		if err := need(32 + 4 + 1); err != nil {
@@ -271,6 +275,10 @@ func parseTxBody(body []byte) (*consensus.Transaction, error) {
 	nOut, err := u32()
 	if err != nil {
 		return nil, err
+	}
+	// Guard against OOM panic on malicious uint32 counts (min 5 B/output).
+	if uint64(nOut) > uint64(len(body)-off)/5 {
+		return nil, errors.New("p2p: tx_body output count exceeds remaining bytes")
 	}
 	outputs := make([]consensus.TxOutput, 0, nOut)
 	for i := uint32(0); i < nOut; i++ {
@@ -319,6 +327,9 @@ func parseTxBody(body []byte) (*consensus.Transaction, error) {
 // the signatures and the next offset.
 func parseWitnessAt(witness []byte, off int, nInputs int) ([][][]byte, error) {
 	// Returns per-input signature lists; caller checks trailing bytes.
+	if nInputs < 0 || uint64(nInputs) > uint64(len(witness)-off)/4 {
+		return nil, errors.New("p2p: witness input count exceeds remaining bytes")
+	}
 	sigsPerInput := make([][][]byte, 0, nInputs)
 	for i := 0; i < nInputs; i++ {
 		if off+4 > len(witness) {
@@ -326,6 +337,9 @@ func parseWitnessAt(witness []byte, off int, nInputs int) ([][][]byte, error) {
 		}
 		count := binary.LittleEndian.Uint32(witness[off : off+4])
 		off += 4
+		if uint64(count) > uint64(len(witness)-off)/4 {
+			return nil, errors.New("p2p: witness signature count exceeds remaining bytes")
+		}
 		sigs := make([][]byte, 0, count)
 		for j := uint32(0); j < count; j++ {
 			if off+4 > len(witness) {
@@ -485,6 +499,10 @@ func DecodeBlockPayload(payload, chainFingerprint []byte) (*validation.Block, er
 	}
 	nTx := binary.LittleEndian.Uint32(payload[off : off+4])
 	off += 4
+	// Guard against OOM panic on malicious uint32 tx counts (min 8 B framing/tx).
+	if uint64(nTx) > uint64(len(payload)-off)/8 {
+		return nil, errors.New("p2p: block tx count exceeds remaining bytes")
+	}
 	txs := make([]consensus.Transaction, 0, nTx)
 	for i := uint32(0); i < nTx; i++ {
 		if len(payload) < off+4 {

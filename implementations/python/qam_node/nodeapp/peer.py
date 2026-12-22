@@ -95,6 +95,10 @@ HELLO_INTERVAL_SECONDS = 10.0
 # Helper relay idle timeout; hello refresh every 10 s keeps sessions
 # well inside it. Not a downgrade knob: expiry just drops the session.
 SESSION_IDLE_TIMEOUT_SECONDS = 120.0
+# P0-6 inbound DoS caps: prevent unbounded thread/subprocess fork-bomb on 31415.
+MAX_INBOUND_CONNECTIONS = 128
+MAX_INBOUND_PER_IP = 8
+MAX_CONCURRENT_HANDSHAKES = 16
 
 
 class _Disconnect(Exception):
@@ -198,6 +202,10 @@ class PeerManager:
         self.handshakes_ok = 0
         self.handshakes_failed = 0
         self.nodeid_duplicates_dropped = 0
+        self._handshake_sem = threading.BoundedSemaphore(
+            MAX_CONCURRENT_HANDSHAKES)
+        self._inbound_by_ip: dict[str, int] = {}
+        self._inbound_total = 0
 
     # -- 生命周期 ---------------------------------------------------------
     @staticmethod
@@ -277,11 +285,47 @@ class PeerManager:
                 continue
             except OSError:
                 break
+            host = addr[0]
+            with self._lock:
+                per_ip = self._inbound_by_ip.get(host, 0)
+                if self._inbound_total >= MAX_INBOUND_CONNECTIONS or (
+                        host not in ("127.0.0.1", "::1")
+                        and per_ip >= MAX_INBOUND_PER_IP):
+                    log.warning(
+                        "inbound cap reached (%d total, %d from %s); "
+                        "dropping TCP connection",
+                        self._inbound_total, per_ip, host)
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+                    continue
+                self._inbound_total += 1
+                self._inbound_by_ip[host] = per_ip + 1
             threading.Thread(target=self._accept_one,
-                             args=(sock, addr[0]), daemon=True,
+                             args=(sock, host), daemon=True,
                              name="qam-tls-inbound").start()
 
+    def _release_inbound_slot(self, host: str) -> None:
+        with self._lock:
+            self._inbound_total = max(0, self._inbound_total - 1)
+            cur = self._inbound_by_ip.get(host, 0)
+            if cur <= 1:
+                self._inbound_by_ip.pop(host, None)
+            else:
+                self._inbound_by_ip[host] = cur - 1
+
     def _accept_one(self, sock: socket.socket, host: str) -> None:
+        acquired = self._handshake_sem.acquire(timeout=2.0)
+        if not acquired:
+            self.handshakes_failed += 1
+            log.warning("concurrent handshake cap reached; dropping %s", host)
+            try:
+                sock.close()
+            except OSError:
+                pass
+            self._release_inbound_slot(host)
+            return
         try:
             conn = TLSConnection.accept_socket(
                 self.identity, None, sock,
@@ -295,8 +339,14 @@ class PeerManager:
                 sock.close()
             except OSError:
                 pass
+            self._release_inbound_slot(host)
             return
-        self._run_session(_Session(conn, host, outbound=False))
+        finally:
+            self._handshake_sem.release()
+        try:
+            self._run_session(_Session(conn, host, outbound=False))
+        finally:
+            self._release_inbound_slot(host)
 
     def _connect(self, entry: SeedEntry) -> _Session:
         """Outbound TLS to a seed, enforcing its identity pin if any.

@@ -261,6 +261,18 @@ class NodeApp:
                 "utxo_count": len(unspent),
             }
         if method == "sendrawtransaction":
+            hdrs = headers or {}
+            origin = hdrs.get("origin")
+            referer = hdrs.get("referer")
+            def _loopback_url(u):
+                return any(u == pre or u.startswith(pre + ":") or u.startswith(pre + "/")
+                           for pre in ("http://127.0.0.1", "http://localhost",
+                                       "http://[::1]"))
+            if origin and origin != "null" and not _loopback_url(origin):
+                raise RpcError("sendrawtransaction rejects cross-origin web requests")
+            if referer and not (_loopback_url(referer)
+                                or referer.startswith("file://")):
+                raise RpcError("sendrawtransaction rejects cross-origin web requests")
             tx_hex = params.get("tx_hex")
             if not isinstance(tx_hex, str):
                 raise RpcError("sendrawtransaction requires params.tx_hex")

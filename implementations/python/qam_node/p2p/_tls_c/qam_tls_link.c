@@ -401,7 +401,7 @@ static int relay(SSL *ssl, sock_t tls_fd, long idle_timeout)
                                 frame_len = ((uint32_t)hdr[0] << 24) |
                                             ((uint32_t)hdr[1] << 16) |
                                             ((uint32_t)hdr[2] << 8) | hdr[3];
-                                if (frame_len > 2065536u) {
+                                if (frame_len > 4600000u) {
                                     fprintf(stderr,
                                         "[tls-link] frame too large: %u\n",
                                         frame_len);

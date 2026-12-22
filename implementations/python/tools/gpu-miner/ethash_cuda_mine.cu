@@ -32,7 +32,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
+#include <chrono>
 #include <cuda_runtime.h>
 
 #define ROTL64(x, n) (((x) << (n)) | ((x) >> (64 - (n))))
@@ -194,9 +194,10 @@ static void check(cudaError_t e, const char *what) {
 }
 
 static double now_s() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec + ts.tv_nsec * 1e-9;
+    // Portable monotonic clock (clock_gettime/CLOCK_MONOTONIC are POSIX-only
+    // and undefined under MSVC/nvcc on Windows).
+    using namespace std::chrono;
+    return duration_cast<duration<double>>(steady_clock::now().time_since_epoch()).count();
 }
 
 static void print_hex32(const uint32_t *w, int nwords) {

@@ -96,6 +96,7 @@ from qam_node.consensus.transaction import (
 )
 from qam_node.difficulty.lwma import lwma_target
 from qam_node.mempool.admission import admit
+from qam_node.mempool.eviction import evict as evict_mempool
 from qam_node.nodeapp.genesis import genesis_block
 from qam_node.p2p.gossip import decode_block_payload, encode_block_payload
 from qam_node.utxo.apply import (
@@ -123,6 +124,7 @@ SIDE_BLOCK_MAX = 5_000
 INVALID_HASH_MAX = 10_000
 REORG_ALERT_DEPTH_DEFAULT = config.REORG_ALERT_DEPTH  # 120 (§14.4)
 MEMPOOL_MAX_TXS = 10_000
+MEMPOOL_MAX_BYTES = 50_000_000  # 50 MB cap (prevents 10k x 2 MB = 20 GB OOM)
 MIN_FEE_RATE_QUNIT_PER_BYTE = 100
 MAX_TX_SIZE_BYTES = 2_000_000
 _MAX_RECORD_BYTES = 8_000_000  # blocks.dat 单记录 sanity 上限
@@ -1309,6 +1311,9 @@ class ChainState:
         txid = self.txid_of(tx)
         if txid in self.mempool:
             return False, "already in mempool", txid
+        size = tx_size_bytes(tx)
+        if size > MAX_TX_SIZE_BYTES:
+            return False, f"transaction too large: {size} B > {MAX_TX_SIZE_BYTES} B", txid
         if len(self.mempool) >= MEMPOOL_MAX_TXS:
             return False, "mempool full", txid
         # R-FREEZE at the next height, from the §15 state of the
@@ -1348,6 +1353,19 @@ class ChainState:
         if not ares.admitted:
             return False, f"mempool admission rejected: {ares.reason}", txid
         self.mempool[txid] = (tx, vres.fee_qunit)
+        # Enforce total mempool byte cap via fee-rate eviction (P0-8).
+        total_bytes = sum(tx_size_bytes(t) for t, _ in self.mempool.values())
+        if total_bytes > MEMPOOL_MAX_BYTES:
+            fee_map = {t_id: f for t_id, (_, f) in self.mempool.items()}
+            pool_list = [t for t, _ in self.mempool.values()]
+            evicted = evict_mempool(
+                pool_list, max_pool_bytes=MEMPOOL_MAX_BYTES,
+                fee_rate_of=lambda t: fee_map.get(self.txid_of(t), 0)
+                // max(1, tx_size_bytes(t)))
+            for ev in evicted:
+                self.mempool.pop(self.txid_of(ev), None)
+            if txid not in self.mempool:
+                return False, "mempool byte limit reached (fee rate too low)", txid
         return True, "", txid
 
     def add_transaction(self, tx: Transaction) -> tuple[bool, str, bytes]:

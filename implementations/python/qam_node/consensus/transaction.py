@@ -500,6 +500,39 @@ def _validate_outputs(tx: Transaction, *, is_coinbase: bool,
     return None
 
 
+def input_owner_digests(
+    tx: Transaction,
+    versioned_inputs: dict[int, int] | None = None,
+) -> set[bytes]:
+    """Derive the 32-byte owner address digests of all non-coinbase inputs.
+
+    Used by OP_ROTATE ownership validation (preventing an unauthenticated
+    third party from freezing a victim address via phase 0x00/0x01/0x02).
+    """
+    from qam_node.crypto import address as _address
+
+    digests: set[bytes] = set()
+    for i, inp in enumerate(tx.inputs):
+        if inp.addr_type == ADDR_COINBASE_TAG:
+            continue
+        try:
+            if inp.addr_type == ADDR_DUAL and len(inp.pubkeys) == 2:
+                digests.add(_address.address_digest_04(
+                    inp.pubkeys[0], inp.pubkeys[1]))
+            elif inp.addr_type == ADDR_VERSIONED and len(inp.pubkeys) == 1:
+                logic_id = _versioned_logic_id(versioned_inputs, i)
+                if logic_id is not None:
+                    from qam_node.validation import registry as _reg08
+                    digests.add(_reg08.address_digest_08(
+                        logic_id, inp.pubkeys[0]))
+            elif len(inp.pubkeys) == 1:
+                digests.add(_address.address_digest(
+                    inp.addr_type, inp.pubkeys[0]))
+        except ValueError:
+            continue
+    return digests
+
+
 # ---------------------------------------------------------------------------
 
 def verify_transaction(
@@ -728,6 +761,15 @@ def verify_transaction(
                 return fail(
                     f"input {i}: signature invalid for address type "
                     f"0x{inp.addr_type:02X} (ctx {ctx.decode()})")
+
+    # --- OP_ROTATE ownership check (P0-1: prevent arbitrary third-party freeze)
+    for out in tx.outputs:
+        if out.type_byte == TAG_ROTATE:
+            old_digest = out.payload[1:33]
+            if old_digest not in input_owner_digests(tx, versioned_inputs):
+                return fail(
+                    "OP_ROTATE requires a signed input proving ownership "
+                    "of old_digest")
 
     # --- fee conservation -------------------------------------------------
     payment_out_sum = sum(

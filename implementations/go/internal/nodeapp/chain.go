@@ -568,6 +568,7 @@ func (c *ChainState) expectedTargetLocked(height int64, parentHash *[32]byte) (*
 		return consensus.TargetPow2(224), nil
 	}
 	var stamps []int64
+	var windowTargets []*big.Int
 	var prevTarget *big.Int
 	if parentHash != nil {
 		parent := c.records[*parentHash]
@@ -577,6 +578,9 @@ func (c *ChainState) expectedTargetLocked(height int64, parentHash *[32]byte) (*
 		prevTarget = parent.block.Header.Target
 		for cur := parent; cur != nil && len(stamps) < 61; {
 			stamps = append(stamps, int64(cur.block.Header.Timestamp))
+			if len(windowTargets) < 60 {
+				windowTargets = append(windowTargets, cur.block.Header.Target)
+			}
 			if cur.height() == 0 {
 				break
 			}
@@ -584,6 +588,9 @@ func (c *ChainState) expectedTargetLocked(height int64, parentHash *[32]byte) (*
 		}
 		for i, j := 0, len(stamps)-1; i < j; i, j = i+1, j-1 {
 			stamps[i], stamps[j] = stamps[j], stamps[i]
+		}
+		for i, j := 0, len(windowTargets)-1; i < j; i, j = i+1, j-1 {
+			windowTargets[i], windowTargets[j] = windowTargets[j], windowTargets[i]
 		}
 	} else {
 		if height > int64(len(c.blocks)) {
@@ -593,15 +600,18 @@ func (c *ChainState) expectedTargetLocked(height int64, parentHash *[32]byte) (*
 		for _, b := range c.blocks[height-61 : height] {
 			stamps = append(stamps, int64(b.Header.Timestamp))
 		}
+		for _, b := range c.blocks[height-60 : height] {
+			windowTargets = append(windowTargets, b.Header.Target)
+		}
 	}
-	if len(stamps) != 61 {
-		return nil, fmt.Errorf("expected target: need 61 ancestor timestamps, got %d", len(stamps))
+	if len(stamps) != 61 || len(windowTargets) != 60 {
+		return nil, fmt.Errorf("expected target: need 61 ancestor timestamps and 60 targets, got %d/%d", len(stamps), len(windowTargets))
 	}
 	solveTimes := make([]int64, 60)
 	for i := range solveTimes {
 		solveTimes[i] = stamps[i+1] - stamps[i]
 	}
-	return difficulty.LWMATarget(solveTimes, prevTarget)
+	return difficulty.LWMATargetWindow(solveTimes, windowTargets, prevTarget)
 }
 
 func (c *ChainState) ancestorTimestamps(parentHash [32]byte) []uint64 {

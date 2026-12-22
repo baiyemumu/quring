@@ -17,6 +17,21 @@ class RpcError(Exception):
     pass
 
 
+MAX_RPC_BODY_BYTES = 4_500_000  # caps hex-encoded 2 MB tx + JSON overhead
+
+
+def _allowed_cors_origin(origin: str | None) -> str | None:
+    """Allow local file:// dashboard ('null') and loopback origins only."""
+    if not origin:
+        return None
+    if origin == "null":
+        return "null"
+    for prefix in ("http://127.0.0.1", "http://localhost", "http://[::1]"):
+        if origin == prefix or origin.startswith(prefix + ":"):
+            return origin
+    return None
+
+
 class RpcServer:
     def __init__(self, dispatch, host: str, port: int):
         self.dispatch = dispatch
@@ -27,13 +42,16 @@ class RpcServer:
                 log.debug("rpc %s", fmt % args)
 
             def _cors(self):
-                # 本地面板（dashboard.html, file:// 打开）跨源读 RPC 需要。
-                # RPC 只绑 127.0.0.1，* 不扩大暴露面。
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.send_header("Access-Control-Allow-Methods",
-                                 "POST, OPTIONS")
-                self.send_header("Access-Control-Allow-Headers",
-                                 "Content-Type")
+                # Local dashboard (file:// -> Origin: null) and loopback only;
+                # never reflect arbitrary web origins (blocks cross-origin CSRF).
+                allowed = _allowed_cors_origin(self.headers.get("Origin"))
+                if allowed is not None:
+                    self.send_header("Access-Control-Allow-Origin", allowed)
+                    self.send_header("Vary", "Origin")
+                    self.send_header("Access-Control-Allow-Methods",
+                                     "POST, OPTIONS")
+                    self.send_header("Access-Control-Allow-Headers",
+                                     "Content-Type")
 
             def do_OPTIONS(self):  # noqa: N802
                 self.send_response(204)
@@ -43,9 +61,16 @@ class RpcServer:
 
             def do_POST(self):  # noqa: N802 - http.server 命名
                 try:
-                    length = int(self.headers.get("Content-Length", 0))
+                    raw_len = self.headers.get("Content-Length", "0")
+                    length = int(raw_len)
+                    if length < 0 or length > MAX_RPC_BODY_BYTES:
+                        raise RpcError(
+                            f"request body too large or invalid: {length} B "
+                            f"(max {MAX_RPC_BODY_BYTES} B)")
                     body = self.rfile.read(length) if length else b"{}"
                     req = json.loads(body or b"{}")
+                    if not isinstance(req, dict):
+                        raise RpcError("RPC request body must be a JSON object")
                     result = outer.dispatch(
                         req.get("method"), req.get("params") or {},
                         headers={k.lower(): v

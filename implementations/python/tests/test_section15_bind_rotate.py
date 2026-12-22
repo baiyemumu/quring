@@ -145,16 +145,21 @@ def test_l3_first_downgrades_bindings(release_keys, identity):
     assert st.binding_trust(node_id) == "UNTRUSTED-L3"
 
 
-def _rotate_tx(phase, old, third):
+def _rotate_tx(phase, old, third, owner_pk=None):
+    from qam_node.crypto import address as addr_mod
+    pk = owner_pk if owner_pk is not None else b"\x00" * 1952
     payload = bytes([phase]) + old + third
     return Transaction(1, (TxInput(bytes(32), 0, b"", 0x01,
-                                   (b"\x00" * 1952,), ()),),
+                                   (pk,), ()),),
                        (TxOutput(0xB4, 0, payload),))
 
 
 def test_rotate_atomic_death_and_violation(release_keys):
-    old, new = b"\xaa" * 32, b"\xbb" * 32
-    tx = _rotate_tx(0x02, old, new)
+    from qam_node.crypto import address as addr_mod
+    owner_pk = b"\x01" * 1952
+    old = addr_mod.address_digest(0x01, owner_pk)
+    new = b"\xbb" * 32
+    tx = _rotate_tx(0x02, old, new, owner_pk=owner_pk)
     st = derive({3: [tx]}, release_keys, tip=9)
     assert st.rotated_dead() == {old: 8}  # h=3 + 5 (6 confirmations)
     pay = SimpleNamespace(outputs=(SimpleNamespace(
@@ -166,11 +171,24 @@ def test_rotate_atomic_death_and_violation(release_keys):
     assert rotated_violation(spend, 8, st.rotated_dead(), [new]) is None
 
 
+def test_rotate_unauthorized_third_party_cannot_freeze_victim(release_keys):
+    """P0-1 regression: an attacker spending their own key must NOT freeze victim old_digest."""
+    attacker_pk = b"\x02" * 1952
+    victim_digest = b"\xee" * 32
+    tx = _rotate_tx(0x02, victim_digest, b"\xff" * 32, owner_pk=attacker_pk)
+    st = derive({3: [tx]}, release_keys, tip=10)
+    assert st.rotated_dead() == {}
+    assert any("unauthorized" in r.reason for r in st.rejected)
+
+
 def test_rotate_finalize_needs_declare(release_keys):
-    old, new = b"\xcc" * 32, b"\xdd" * 32
-    declare = _rotate_tx(0x00, old, new)
+    from qam_node.crypto import address as addr_mod
+    owner_pk = b"\x03" * 1952
+    old = addr_mod.address_digest(0x01, owner_pk)
+    new = b"\xdd" * 32
+    declare = _rotate_tx(0x00, old, new, owner_pk=owner_pk)
     declare_txid = compute_txid(serialize_tx_body(declare), FP)
-    finalize = _rotate_tx(0x01, old, declare_txid)
+    finalize = _rotate_tx(0x01, old, declare_txid, owner_pk=owner_pk)
     st = derive({2: [declare], 4: [finalize]}, release_keys, tip=10)
     assert st.rotated_dead() == {old: 9}
     # Finalize without declare: rejected, no death.

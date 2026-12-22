@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import json
 import os
-import select
+import queue
 import socket
 import subprocess
 import sys
@@ -70,7 +70,9 @@ from qam_node.p2p.gossip import node_id_for_public_key
 OPENSSL35_DEFAULT = "/opt/openssl-3.5.10"
 _EXE = ".exe" if os.name == "nt" else ""
 _HELPER_NAME = "qam_tls_link" + _EXE
-MAX_FRAME_BYTES = 2_000_000  # same cap as plaintext transport (2 MiB)
+# 4.5 MB cap: accommodates full 2 MB consensus blocks in both binary gossip
+# and JSON-hex sync messages without stalling IBD (P0-2).
+MAX_FRAME_BYTES = 4_500_000
 # Handshake timeout spec: 10 seconds (changed from the earlier 15 s
 # default when TLS was wired into the nodeapp peer layer).
 HANDSHAKE_TIMEOUT_SECONDS = 10.0
@@ -214,48 +216,68 @@ def _write_temp(data: bytes, suffix: str) -> str:
 def _read_info_line(proc: subprocess.Popen, timeout: float) -> dict:
     """Read the helper's single ``[tls-info] {...}`` stderr line.
 
-    Reads stderr in non-blocking mode with select; returns the parsed
-    JSON dict. Raises TimeoutError / RuntimeError on failure.
+    Uses a daemon reader thread + queue so it works identically on POSIX
+    and Windows (Windows select.select() only supports sockets, never
+    pipe fds, and raises WinError 10038). Raises TimeoutError /
+    RuntimeError on failure.
     """
-    fd = proc.stderr.fileno()
-    os.set_blocking(fd, False)
-    buf = b""
+    assert proc.stderr is not None
+    lines_q: "queue.Queue[Optional[str]]" = queue.Queue(maxsize=256)
+
+    def _reader() -> None:
+        try:
+            for raw_line in iter(proc.stderr.readline, b""):
+                try:
+                    lines_q.put_nowait(
+                        raw_line.decode(errors="replace").rstrip("\r\n")[:2000])
+                except queue.Full:
+                    pass  # bounded: drop excess helper diagnostics
+        except (OSError, ValueError):
+            pass
+        finally:
+            lines_q.put(None)
+
+    t = threading.Thread(target=_reader, daemon=True, name="qam-tls-stderr")
+    t.start()
     diag: list[str] = []
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            # Helper exited before printing info: handshake failed.
-            rest = b""
-            try:
-                rest = os.read(fd, 65536)
-            except OSError:
-                pass
-            tail = (buf + rest).decode(errors="replace")
-            extra = ("; diagnostics: " + " | ".join(diag)) if diag else ""
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(
+                "timed out waiting for TLS handshake info line"
+                + ("; diagnostics: " + " | ".join(diag) if diag else ""))
+        try:
+            item = lines_q.get(timeout=min(remaining, 0.2))
+        except queue.Empty:
+            if proc.poll() is not None:
+                # Drain any queued diagnostic lines briefly before failing.
+                try:
+                    while True:
+                        extra_item = lines_q.get_nowait()
+                        if extra_item is None:
+                            break
+                        if extra_item.startswith("[tls-info] "):
+                            return json.loads(extra_item[len("[tls-info] "):])
+                        diag.append(extra_item)
+                except queue.Empty:
+                    pass
+                extra = " | ".join(diag)
+                raise RuntimeError(
+                    f"TLS handshake failed (helper exited rc="
+                    f"{proc.returncode}): {extra[:800]}")
+            continue
+        if item is None:
+            # EOF on stderr before [tls-info] line.
+            proc.poll()
+            extra = " | ".join(diag)
             raise RuntimeError(
                 f"TLS handshake failed (helper exited rc="
-                f"{proc.returncode}): {tail[:500]}{extra[:500]}")
-        r, _, _ = select.select([fd], [], [], 0.1)
-        if not r:
-            continue
-        try:
-            chunk = os.read(fd, 65536)
-        except OSError:
-            chunk = b""
-        if not chunk:
-            continue
-        buf += chunk
-        while b"\n" in buf:
-            line, buf = buf.split(b"\n", 1)
-            text = line.decode(errors="replace")
-            if text.startswith("[tls-info] "):
-                return json.loads(text[len("[tls-info] "):])
-            # Debug/diagnostic lines ([rpk-verify], [tls-link], ...):
-            # keep them for error reporting, keep waiting for the info.
-            diag.append(text)
-    raise TimeoutError(
-        "timed out waiting for TLS handshake info line"
-        + ("; diagnostics: " + " | ".join(diag) if diag else ""))
+                f"{proc.returncode}): {extra[:800]}")
+        if item.startswith("[tls-info] "):
+            return json.loads(item[len("[tls-info] "):])
+        diag.append(item)
+        del diag[:-20]  # bounded diagnostics
 
 
 class TLSConnection:
@@ -311,17 +333,19 @@ class TLSConnection:
             # must be told the real number.
             if os.name == "nt":
                 # pass_fds is unsupported on Windows. Make the Winsock
-                # handle inheritable instead; the helper receives the
-                # same handle value via --fd and WSAStartup()s itself.
+                # handle inheritable AND set close_fds=False so Python's
+                # STARTUPINFOEX handle_list does not strip the socket handle
+                # before the child starts (P1-2).
                 self.sock.set_inheritable(True)
-                popen_kw = {}
+                popen_kw = {"close_fds": False}
             else:
-                popen_kw = {"pass_fds": (self.sock.fileno(),)}
+                popen_kw = {"close_fds": True,
+                            "pass_fds": (self.sock.fileno(),)}
             self._proc = subprocess.Popen(
                 argv,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                env=_helper_env(), close_fds=True, **popen_kw)
+                env=_helper_env(), **popen_kw)
         except Exception:
             self._cleanup_files()
             raise

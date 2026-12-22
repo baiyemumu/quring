@@ -95,9 +95,8 @@ const OpenSSL35Default = "/opt/openssl-3.5.10"
 const HandshakeTimeoutSeconds = 10
 
 // MaxTLSFrameBytes is the single-frame cap for the TLS transport:
-// 2,000,000, the same cap as the Python TLS transport (the plaintext
-// transport allows 2,065,536; the TLS cap is the tighter one).
-const MaxTLSFrameBytes = 2000000
+// 4,500,000 B (covers full 2 MB consensus blocks + gossip/sync framing).
+const MaxTLSFrameBytes = 4500000
 
 // FindOpenSSL35Dir returns the OpenSSL 3.5.10 install prefix.
 func FindOpenSSL35Dir() string {
@@ -520,6 +519,12 @@ func (c *TLSConnection) handshake(conn net.Conn, timeout time.Duration) error {
 	if err != nil || len(transcript) != NodeIDTranscriptHashLen {
 		c.Close()
 		return fmt.Errorf("p2p: transcript_hash != 48 bytes (SHA-384) in [tls-info]")
+	}
+	// Fail closed if helper emitted SHA-384("") due to missing msg_cb capture.
+	emptySHA384, _ := hex.DecodeString("38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b")
+	if bytes.Equal(transcript, emptySHA384) {
+		c.Close()
+		return fmt.Errorf("p2p: empty TLS handshake transcript (SHA-384(\"\")); refusing unauthenticated binding")
 	}
 	var problems []string
 	if want, err := NodeIDForPublicKey(peerPK); err != nil || !bytes.Equal(want, peerNodeID) {

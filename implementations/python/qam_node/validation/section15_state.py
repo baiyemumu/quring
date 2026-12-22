@@ -626,6 +626,16 @@ def _handle_rotate(state, payload, height, tx, fp):
     phase = payload[0]
     old_digest = payload[1:33]
     third = payload[33:65]
+    # P0-1 defense-in-depth: rotation MUST be authorized by a signed input
+    # proving ownership of old_digest (never allow arbitrary third-party freeze).
+    from qam_node.consensus.transaction import input_owner_digests
+    inputs = getattr(tx, "inputs", ())
+    if not inputs or old_digest not in input_owner_digests(tx):
+        state.rejected.append(RejectedItem(
+            height, "rotate",
+            "OP_ROTATE unauthorized: no transaction input proves "
+            "ownership of old_digest"))
+        return
     if old_digest in state.rotated_dead():
         state.rejected.append(RejectedItem(
             height, "rotate",
