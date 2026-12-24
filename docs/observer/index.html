@@ -23,7 +23,7 @@ th{color:#8b98a5}.hash{font-family:ui-monospace,monospace;font-size:12px;word-br
 <div class="lang"><a href="?lang=en" id="to-en">English</a> · <a href="?lang=zh" id="to-zh">中文</a></div>
 <h1 data-i18n="title">⛏ Quring（量子图灵）测试网观察面板</h1>
 <div class="sub"><span data-i18n="sub">不用装任何东西，先看全网在跑什么。想挖矿再下载一键包，双击启动。</span><br>
-<span id="fresh">数据载入中…</span></div>
+<span id="fresh" data-i18n="loading">数据载入中…</span></div>
 <div class="warn" data-i18n-zh>⚠️ 这是<b>公开测试网</b>：测试币<b>无价值</b>、不能买卖、没有主网。整套设计仍<b>未证明</b>（UNPROVEN）。0% 预挖，创始人与所有人同规则挖矿。</div>
 <div class="warn" data-i18n-en hidden>⚠️ This is a <b>public testnet</b>: test coins have <b>no value</b>, cannot be bought or sold, and there is no mainnet. The whole design is still <b>unproven</b>. 0% premine; the founder mines under the same rules as everyone.</div>
 <div class="grid">
@@ -54,7 +54,7 @@ const EN={title:"⛏ Quring testnet observer",
   waiting:"Waiting for data…",seed:"Seed node",testnet:" (testnet)",
   foot:"This page only shows public chain data. It holds no funds and takes no payments. Hashrate is estimated from block intervals.",
   s:" s",updated:"Data updated ",stale:m=>" ⚠️ no update for "+m+" minutes; the seed's stats service may be down",
-  nodata:"No data snapshot yet (stats.json not generated)",any:"Any moment…",utc:[" (UTC ",")"],lang:"en"};
+  loading:"Loading data…",nodata:"No data snapshot yet (stats.json not generated)",any:"Any moment…",utc:[" (UTC ",")"],lang:"en"};
 const ZH={s:" 秒",updated:"数据更新于 ",stale:m=>" ⚠️ 数据已 "+m+" 分钟未更新,种子 stats 服务可能停了",
   nodata:"暂无数据快照（stats.json 未生成）",any:"随时出块…",utc:["（UTC ","）"],lang:"zh-CN"};
 const LANG=(()=>{const q=new URLSearchParams(location.search).get("lang");
@@ -69,6 +69,9 @@ if(LANG==="en"){
   document.querySelector("[data-i18n-zh]").hidden=true;document.querySelector("[data-i18n-en]").hidden=false;
 }
 document.getElementById(LANG==="en"?"to-en":"to-zh").className="on";
+// Switch links keep the page's other query parameters and #fragment; only lang changes.
+["en","zh"].forEach(code=>{const q=new URLSearchParams(location.search);q.set("lang",code);
+  document.getElementById("to-"+code).href="?"+q.toString()+location.hash;});
 let snap=null;
 // 数据源优先级: ?stats=<url> 参数 > 页面注入的 __STATS_URL__ > 同目录 stats.json
 // GitHub Pages 是静态托管,stats.json 不会自动更新;上线时把 __STATS_URL__
