@@ -228,8 +228,16 @@ def _read_info_line(proc: subprocess.Popen, timeout: float) -> dict:
         try:
             for raw_line in iter(proc.stderr.readline, b""):
                 try:
-                    lines_q.put_nowait(
-                        raw_line.decode(errors="replace").rstrip("\r\n")[:2000])
+                    line = raw_line.decode(errors="replace").rstrip("\r\n")
+                    # The [tls-info] JSON carries peer_public_key_hex
+                    # (3,904 chars) + peer_spki_der_hex (~3,948 chars),
+                    # so the whole line is ~8.1k chars; truncating it
+                    # at 2,000 broke json.loads and no peer could ever
+                    # connect (issue #16). Allow that one line up to
+                    # 64 Ki chars; ordinary diagnostics stay bounded
+                    # at 2,000 so a noisy helper cannot grow memory.
+                    cap = 65536 if line.startswith("[tls-info] ") else 2000
+                    lines_q.put_nowait(line[:cap])
                 except queue.Full:
                     pass  # bounded: drop excess helper diagnostics
         except (OSError, ValueError):
