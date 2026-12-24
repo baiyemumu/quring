@@ -129,8 +129,9 @@ participants' nodes.
   Ethash PoW, **not** quantum-resistant (Grover gives a quadratic
   speedup; this is accepted and documented, not solved).
 - Formal verification: D1 proven (original model), D3 proven (reduced
-  model), D2 and corrected D5 **unverified**, full H6 neither proven nor
-  falsified. A-2 not passed. Independent human reviewers: 1.
+  model), D2 and corrected D5 proven in Lean at the abstract single-slot
+  state-machine layer only (not the full handshake), full H6 neither proven
+  nor falsified. A-2 not passed. Independent human reviewers: 1.
 - Scorecard: paper 51/120, implemented-only 24/120. Whole chain:
   **unproven**. No genesis announcement, no mainnet date.
 

@@ -2,11 +2,13 @@
 
 This page records the public identity constants of **Quring**
 (量子图灵, ticker **QUR**) for the public-review release, updated
-2026-12-17 for the AI-agent entry files (AGENTS.md, AGENT-TASKS.md,
-CONTRIBUTING-AGENTS.md, llms.txt) and design draft v7.27 (F325 AI-native chapter, F326 F322
-re-run accounting; specific GPU model names generalized, measured
-numbers unchanged) on top of the v7.26 (F324) / v7.25 (F322/F323) /
-v7.24 release tree.
+2026-12-24 for design draft v7.28 (F327 proof/implementation status
+sync: Lean D2/D5 abstract-layer proof, H6 multi-key check, conformance
+exhaustive tests, issue #16 fix / onekey-v0.1.1; no consensus change,
+whole chain still unproven) and the AGENTS.md honest-status sync, on
+top of the v7.27 (F325/F326) / v7.26 (F324) / v7.25 (F322/F323) /
+v7.24 release tree. Specific GPU model names remain generalized,
+measured numbers unchanged.
 The historical engineering codename inside the protocol strings is
 **QAM**; those strings are part of the protocol fingerprint and do
 not change with the public name.
@@ -61,7 +63,7 @@ proof below. On 2026-12-17 specific GPU model names were generalized
 throughout the public tree (measured numbers unchanged), so current
 file hashes differ from the attested originals. Attested original v7.24 draft
 SHA-256: `68d8509a69a98e43833419f9eab0287ed94fe739bb94a27ad6c99583d7497518`.
-The current draft is v7.27:)
+The current draft is v7.28:)
 
 Design draft v7.25 SHA-256: `8f2006b60c2cdfadcb4d1c789469aa29f2245ad896e6ab3b70f3d6138618281d`
 
@@ -69,7 +71,9 @@ Design draft v7.26 SHA-256: `1e9b53cfc0e38c91ff6c4ec8b5d6061257aefd3c5e4bbac57fe
 
 Design draft v7.27 SHA-256: `99c2550843dfd88caa6a5caefbe832a632f64f10c9f493e260090981febfef3d`
 
-SHA256SUMS SHA-256: `44c476b393a391ff886edb7f5abbfb5b16b3ac523aacec3f127634a87cbf2b44`
+Design draft v7.28 SHA-256: `419ae2ac0467f2ceefdcf53ea02113a8030e37928d2f702ede7fd59f39e8e274`
+
+SHA256SUMS SHA-256: `4887946463c2dbc50e8d44c1e091d39399f372f02e1193e810be98db4958dbc1`
 
 Design draft OpenTimestamps proof SHA-256: `e49e18f37939a93fe65b9b325a097306eb74fc993a288acaab57ca422726d080`
 
@@ -79,7 +83,7 @@ The OpenTimestamps proofs in this directory were submitted to the
 public calendars on 2026-12-14 and have since been upgraded with
 Bitcoin attestation confirmed (block 980149); the recorded proof
 hashes above are for the upgraded proofs. They attest the v7.24
-design draft and the previous `SHA256SUMS` manifest. The v7.25/v7.26/v7.27 drafts
+design draft and the previous `SHA256SUMS` manifest. The v7.25/v7.26/v7.27/v7.28 drafts
 and the current manifest are recorded by hash on this page and in
 git history; their own OpenTimestamps proofs have not been submitted
 yet. Base64 copies (`.ots.b64`) are provided for transports that
