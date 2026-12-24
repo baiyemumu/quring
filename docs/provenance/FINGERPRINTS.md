@@ -5,7 +5,9 @@ This page records the public identity constants of **Quring**
 2026-12-24 for design draft v7.28 (F327 proof/implementation status
 sync: Lean D2/D5 abstract-layer proof, H6 multi-key check, conformance
 exhaustive tests, issue #16 fix / onekey-v0.1.1; no consensus change,
-whole chain still unproven) and the AGENTS.md honest-status sync, on
+whole chain still unproven) and the AGENTS.md honest-status sync, plus the PR #4/#14 merges
+(getwork bridge, Metal miner, observer follow-ups by hypothesis-next),
+on
 top of the v7.27 (F325/F326) / v7.26 (F324) / v7.25 (F322/F323) /
 v7.24 release tree. Specific GPU model names remain generalized,
 measured numbers unchanged.
@@ -73,7 +75,7 @@ Design draft v7.27 SHA-256: `99c2550843dfd88caa6a5caefbe832a632f64f10c9f493e2600
 
 Design draft v7.28 SHA-256: `419ae2ac0467f2ceefdcf53ea02113a8030e37928d2f702ede7fd59f39e8e274`
 
-SHA256SUMS SHA-256: `4887946463c2dbc50e8d44c1e091d39399f372f02e1193e810be98db4958dbc1`
+SHA256SUMS SHA-256: `cd7d7f7041844b1e6c22d609d2375d47ecd3c51b34f19d135e6ab82fc0fea386`
 
 Design draft OpenTimestamps proof SHA-256: `e49e18f37939a93fe65b9b325a097306eb74fc993a288acaab57ca422726d080`
 
