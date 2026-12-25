@@ -15,7 +15,7 @@ dependencies = [
     # 共享库（或随 wheel 附带）；见 README “依赖与 liboqs 获取方式”一节。
     "liboqs-python==0.16.0.2",
     # Stage 2 lane 1：Ethash 参考实现用原始 Keccak（Crypto.Hash.keccak）。
-    "pycryptodome==4.7.0",
+    "pycryptodome==4.8.0",
     # 简单测试网钱包（2026-12-11）：密钥文件 Argon2id 64MiB/3/1（设计值）。
     # 放主依赖而非 optional：简单上线要求 pip install . 后钱包开箱可用。
     "argon2-cffi==25.1.0",
