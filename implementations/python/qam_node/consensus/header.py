@@ -180,6 +180,20 @@ def verify_header_pow(header: BlockHeader,
         ok, _mix, _result = _ethash_c.verify_pow_full(
             hh, header.nonce, header.target, block_number=header.height)
         return ok
+    if dataset is None and cache is None and full_size is None:
+        # No caller-supplied cache: use the C light client when built.
+        # The pure-Python path rebuilds the epoch cache (~1M Keccak,
+        # tens of seconds on slow runners) on first use per process,
+        # which blew the getwork bridge's 20 s submit timeout and
+        # slowed every block acceptance. Explicit cache/dataset
+        # callers (reference-vector tests) keep the Python path.
+        from qam_node.consensus import ethash_c as _ethash_c
+
+        if _ethash_c.c_available():
+            ok, _mix, _result = _ethash_c.verify_pow(
+                hh, header.nonce, header.target,
+                block_number=header.height)
+            return ok
     ok, _mix, _result = _ethash.verify_pow(
         hh, header.nonce, header.target,
         dataset=dataset, cache=cache, n_cache=n_cache,

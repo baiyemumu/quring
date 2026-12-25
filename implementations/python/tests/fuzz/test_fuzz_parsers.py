@@ -88,11 +88,27 @@ def test_fuzz_witness_parser():
 
 
 def test_fuzz_announce_sig_parser():
-    for data in _CORPUS[:1500]:
-        try:
-            announce._parse_sigs(data, 0, 1)
-            announce._parse_sigs(data, 0, 2)
-        except (ValueError, TypeError):
-            pass
-        except Exception as exc:  # pragma: no cover
-            pytest.fail(f"announce._parse_sigs unexpected {type(exc).__name__}: {exc}")
+    # NOTE: _parse_sigs requires single_len/dual_len; calling it with
+    # only (data, offset, count) raises TypeError before any parsing,
+    # which made this test vacuous. Use the withdraw layout
+    # (M_withdraw 96 B || sig_count || sig(s) [|| envelope]) and add
+    # exact-length payloads so the length gate is actually entered.
+    corpus = list(_CORPUS[:1500])
+    for total, count in ((announce.WITHDRAW_PAYLOAD_SINGLE, 1),
+                         (announce.WITHDRAW_PAYLOAD_DUAL, 2)):
+        payload = bytearray(b"\x77" * total)
+        payload[announce.M_WITHDRAW_LEN] = count
+        corpus.append(bytes(payload))
+    for data in corpus:
+        for count in (1, 2):
+            try:
+                announce._parse_sigs(
+                    data, announce.M_WITHDRAW_LEN + 1, count,
+                    announce.WITHDRAW_PAYLOAD_SINGLE,
+                    announce.WITHDRAW_PAYLOAD_DUAL)
+            except ValueError:
+                pass
+            except Exception as exc:  # pragma: no cover
+                pytest.fail(
+                    f"announce._parse_sigs unexpected "
+                    f"{type(exc).__name__}: {exc}")

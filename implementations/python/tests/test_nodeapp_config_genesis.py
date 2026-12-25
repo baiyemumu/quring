@@ -96,3 +96,23 @@ def test_genesis_regtest_differs():
         genesis_block("regtest")  # 必须显式给 regtest_target
     with pytest.raises(ValueError):
         genesis_block("mainnet")
+
+
+def test_direct_settings_mining_true_normalizes_to_cpu(tmp_path):
+    """Regression: NodeSettings(mining=True) built directly (no TOML)
+    must mine. validate() was only called by load_settings(), so
+    mining_mode stayed "off" and NodeApp never created the miner;
+    test_nodeapp_twonode timed out at height 0 in CI."""
+    from qam_node.nodeapp.app import NodeApp
+    from qam_node.nodeapp.settings import NodeSettings
+
+    s = NodeSettings(datadir=tmp_path, network="regtest",
+                     listen_host="127.0.0.1", listen_port=0, rpc_port=0,
+                     mining=True)
+    app = NodeApp(s)
+    assert s.mining_mode == "cpu"
+    app.start()
+    try:
+        assert app.miner is not None
+    finally:
+        app.stop()

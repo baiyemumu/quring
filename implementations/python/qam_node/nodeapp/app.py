@@ -30,6 +30,10 @@ log = logging.getLogger("qam_node.nodeapp")
 
 class NodeApp:
     def __init__(self, settings: NodeSettings):
+        # validate() also normalizes mining=True -> mining_mode="cpu";
+        # it was only called on the TOML load path, so directly
+        # constructed settings (tests, embedders) silently never mined.
+        settings.validate()
         self.settings = settings
         s = settings
         self.chain = ChainState(

@@ -429,6 +429,14 @@ func ParseWitnessChunk(chunk []byte) ([][]byte, error) {
 		return nil, fmt.Errorf("consensus: witness chunk shorter than 4-byte count")
 	}
 	count := binary.LittleEndian.Uint32(chunk[:4])
+	// Bound the count by the remaining bytes BEFORE preallocating:
+	// every signature needs at least its 4-byte length prefix, so a
+	// count above (len-4)/4 can never parse. Without this, a 4-byte
+	// chunk claiming 0xFFFFFFFF signatures forces a ~96 GiB slice
+	// allocation (same class as the gossip.go P0-5 fix).
+	if uint64(count) > uint64(len(chunk)-4)/4 {
+		return nil, fmt.Errorf("consensus: witness signature count exceeds remaining bytes")
+	}
 	off := 4
 	sigs := make([][]byte, 0, count)
 	for i := uint32(0); i < count; i++ {
@@ -437,7 +445,7 @@ func ParseWitnessChunk(chunk []byte) ([][]byte, error) {
 		}
 		n := binary.LittleEndian.Uint32(chunk[off : off+4])
 		off += 4
-		if off+int(n) > len(chunk) {
+		if uint64(n) > uint64(len(chunk)-off) {
 			return nil, fmt.Errorf("consensus: witness signature truncated")
 		}
 		sigs = append(sigs, chunk[off:off+int(n)])
@@ -734,6 +742,49 @@ func ValidateOutputs(tx *Transaction, isCoinbase bool, versioned VersionedOption
 	return ""
 }
 
+// InputOwnerDigests derives the 32-byte owner address digests of all
+// non-coinbase inputs, keyed by digest bytes as string. Used by
+// OP_ROTATE ownership validation (preventing an unauthenticated third
+// party from freezing a victim address via phase 0x00/0x01/0x02).
+// Python counterpart: consensus.transaction.input_owner_digests —
+// same shapes: 0x04 dual needs both pubkeys, 0x08 needs a caller-
+// injected logic_id (versionedInputs, keyed by input index), other
+// types need exactly one pubkey; malformed inputs are skipped, never
+// an error.
+func InputOwnerDigests(tx *Transaction, versionedInputs map[int]uint16) map[string]struct{} {
+	digests := make(map[string]struct{})
+	if tx == nil {
+		return digests
+	}
+	for i := range tx.Inputs {
+		inp := &tx.Inputs[i]
+		if inp.AddrType == AddrCoinbaseTag {
+			continue
+		}
+		var digest []byte
+		var err error
+		switch {
+		case inp.AddrType == AddrDual && len(inp.Pubkeys) == 2:
+			digest, err = crypto.AddressDigest04(inp.Pubkeys[0], inp.Pubkeys[1])
+		case inp.AddrType == AddrVersioned && len(inp.Pubkeys) == 1:
+			logicID, ok := versionedInputs[i]
+			if !ok {
+				continue
+			}
+			digest, err = addressDigest08(logicID, inp.Pubkeys[0])
+		case len(inp.Pubkeys) == 1:
+			digest, err = crypto.AddressDigest(inp.AddrType, inp.Pubkeys[0])
+		default:
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		digests[string(digest)] = struct{}{}
+	}
+	return digests
+}
+
 // VerifyTxOptions tunes VerifyTransaction.
 type VerifyTxOptions struct {
 	// IsCoinbase selects the coinbase shape + output rules only (no
@@ -1001,6 +1052,21 @@ func VerifyTransaction(tx *Transaction, opts VerifyTxOptions) TxValidationResult
 			if !ok {
 				return fail(fmt.Sprintf("input %d: signature invalid for address type 0x%02X (ctx %s)",
 					i, inp.AddrType, string(ctx)))
+			}
+		}
+	}
+
+	// --- OP_ROTATE ownership check (P0-1: prevent arbitrary
+	// third-party freeze; Python verify_transaction, same position:
+	// after signature verification, before fee conservation) ---
+	for i := range tx.Outputs {
+		out := &tx.Outputs[i]
+		if out.TypeByte == TagRotate {
+			// Payload length/phase already enforced by
+			// ValidateOutputs above.
+			oldDigest := out.Payload[1:33]
+			if _, ok := InputOwnerDigests(tx, opts.Versioned.VersionedInputs)[string(oldDigest)]; !ok {
+				return fail("OP_ROTATE requires a signed input proving ownership of old_digest")
 			}
 		}
 	}
