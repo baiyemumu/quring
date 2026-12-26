@@ -1,7 +1,7 @@
 # QAM 最小节点（F233）依赖清单
 # Python >= 3.12。liboqs-python 版本与 MVP 钱包 venv 实测一致（0.16.0.2 / liboqs 0.16.0）。
 # 获取方式与复用方法见 README.md “依赖与 liboqs 获取方式”一节。
-liboqs-python==0.16.0.2
+liboqs-python==0.17.0
 pytest>=9.2.0
 # pycryptodome==4.8.0 — Stage 2 lane 1: Ethash reference needs ORIGINAL
 # Keccak (padding 0x01) via Crypto.Hash.keccak; hashlib only offers FIPS
