@@ -52,7 +52,7 @@ jobs:
 
       - name: CUDA toolkit (Linux/Windows only; macOS has no CUDA)
         if: matrix.cuda
-        uses: Jimver/cuda-toolkit@v0.2.21
+        uses: Jimver/cuda-toolkit@v0.2.36
         with:
           cuda: "12.4.0"
           method: network
