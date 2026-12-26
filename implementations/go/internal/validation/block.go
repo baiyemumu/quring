@@ -296,6 +296,14 @@ type ValidateBlockOptions struct {
 	// logic available, so any 0x08 input/output in a non-coinbase
 	// transaction fails closed.
 	Versioned consensus.VersionedOptions
+	// RotatedDead is the §15 OP_ROTATE rotated set derived from
+	// the parent chain (Section15State.RotatedDead: old_digest
+	// raw bytes as string -> death height).  nil/empty = no
+	// completed rotation, no check.  Chain code must pass the
+	// parent-state set; spending from or paying to a dead digest
+	// at height >= death height invalidates the block (F220,
+	// Python validate_block rotated_dead).
+	RotatedDead map[string]int64
 	// RegtestTarget, when non-nil, replaces the normal TARGET-CHECK
 	// and genesis target check with header.Target == RegtestTarget,
 	// skipping the h <= 60 frozen 2**224 rule and the 2**228 cap;
@@ -556,8 +564,32 @@ func ValidateBlock(block *Block, parent *consensus.BlockHeader, expectedTarget *
 			}
 		}
 	}
+	if len(opts.RotatedDead) > 0 {
+		// Coinbase outputs are payment outputs too: paying a
+		// rotated-dead digest invalidates the whole block (F220).
+		if reason := RotatedViolation(&block.Transactions[0], height,
+			opts.RotatedDead, nil); reason != "" {
+			return fail(fmt.Sprintf("coinbase: %s", reason))
+		}
+	}
 	for idx := 1; idx < len(block.Transactions); idx++ {
 		tx := &block.Transactions[idx]
+		if len(opts.RotatedDead) > 0 {
+			var spent [][]byte
+			if view != nil {
+				for i := range tx.Inputs {
+					inp := &tx.Inputs[i]
+					if entry, ok := view[consensus.UTXOKey{
+						TxID: inp.PrevTxID, Index: inp.PrevIndex}]; ok {
+						spent = append(spent, entry.Digest)
+					}
+				}
+			}
+			if reason := RotatedViolation(tx, height,
+				opts.RotatedDead, spent); reason != "" {
+				return fail(fmt.Sprintf("transaction %d: %s", idx, reason))
+			}
+		}
 		if err := consensus.EnforceRFreeze(tx, height, hEnd); err != nil {
 			return fail(fmt.Sprintf("transaction %d: %v", idx, err))
 		}

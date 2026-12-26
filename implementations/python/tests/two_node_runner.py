@@ -67,19 +67,29 @@ from qam_node.validation.block import (  # noqa: E402
 
 
 def _write_json(path, obj):
-    with open(path, "w") as f:
+    # Atomic publish: write a sibling temp file, then os.replace it
+    # onto the target. A reader polling for `path` therefore only
+    # ever sees the complete file, never a truncated/partial one
+    # (the b-ready.json race that failed CI attempt #1 on PR #13).
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "w") as f:
         json.dump(obj, f)
         f.flush()
         os.fsync(f.fileno())
+    os.replace(tmp, path)
 
 
 def _wait_json(path, timeout=60.0):
+    # Belt and braces with the atomic _write_json: if a partial or
+    # not-yet-visible file is ever observed, keep polling until the
+    # deadline instead of failing on the first bad read.
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if os.path.exists(path):
+        try:
             with open(path) as f:
                 return json.load(f)
-        time.sleep(0.1)
+        except (FileNotFoundError, json.JSONDecodeError):
+            time.sleep(0.1)
     raise TimeoutError(f"timed out waiting for {path}")
 
 

@@ -1095,6 +1095,7 @@ func (c *ChainState) blockOptions(spent map[consensus.UTXOKey]consensus.SpentOut
 		SpentOutputs:     spent,
 		HEnd:             hEnd,
 		HStart:           hStart,
+		RotatedDead:      state.RotatedDead(),
 		RegtestTarget:    c.regtestTarget,
 		PoWVerifier:      c.powVerifier,
 	}
@@ -1934,12 +1935,29 @@ func (c *ChainState) tryAddMempool(tx *consensus.Transaction) (bool, string, [32
 	}
 	// R-FREEZE at the next height from the main chain's §15 state
 	// (no effective announcement = no freeze).
-	_, hEnd := c.stateForParent(c.records[c.tipHashLocked()]).ValidationHeights()
+	s15 := c.stateForParent(c.records[c.tipHashLocked()])
+	_, hEnd := s15.ValidationHeights()
 	if len(c.blocks) == 0 {
 		hEnd = validation.NoMigrationHeight
 	}
 	if err := consensus.EnforceRFreeze(tx, c.heightLocked()+1, hEnd); err != nil {
 		return false, "invalid transaction: " + err.Error(), txid
+	}
+	// OP_ROTATE rotated-dead at the next height (F220; Python
+	// _try_add_mempool): no spending from / paying to a dead
+	// digest once its death height is reached.
+	if dead := s15.RotatedDead(); len(dead) > 0 {
+		var spent [][]byte
+		for i := range tx.Inputs {
+			if entry := c.utxoSet.Lookup(tx.Inputs[i].PrevTxID,
+				tx.Inputs[i].PrevIndex); entry != nil {
+				spent = append(spent, entry.OwnerDigest)
+			}
+		}
+		if reason := validation.RotatedViolation(tx,
+			c.heightLocked()+1, dead, spent); reason != "" {
+			return false, "invalid transaction: " + reason, txid
+		}
 	}
 	vres := consensus.VerifyTransaction(tx, consensus.VerifyTxOptions{
 		SpentOutputs:     utxo.SpentOutputsView(c.utxoSet),
