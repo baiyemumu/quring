@@ -5,6 +5,7 @@
 package consensus
 
 import (
+	"bytes"
 	"crypto/sha3"
 	"math/big"
 
@@ -71,3 +72,35 @@ const GenesisTimestampExample = 1798761600
 
 // ChainworkNumerator is 2**256 (F102).
 var ChainworkNumerator = TargetPow2(256)
+
+// F328 testnet minimum-difficulty rescue (testnet ONLY). At height
+// >= F328TestnetMinDiffActivationHeight, a testnet block whose
+// timestamp is at least F328TestnetMinDiffGapSeconds after its
+// parent's may carry target == TargetMax (2**228) instead of the
+// LWMA expected target. This is a testnet liveness rule only: it
+// must never apply on mainnet or regtest (regtest keeps its
+// TEST-ONLY RegtestTarget hook), so eligibility is keyed on the
+// exact testnet chain fingerprint (chain_id 3466b0fe, the first
+// four bytes of ChainFingerprintTestnet), never on a network name
+// string alone. State separation: such a block's LWMA *state*
+// target remains its LWMA expected target (see nodeapp
+// ExpectedTarget); only its header target -- and therefore its
+// chainwork, floor(2**256 / 2**228) = 2**28 -- is the minimum.
+const (
+	// F328TestnetMinDiffActivationHeight is H_act = 4409.
+	F328TestnetMinDiffActivationHeight = 4409
+	// F328TestnetMinDiffGapSeconds is the 3600 s parent gap.
+	F328TestnetMinDiffGapSeconds = 3600
+)
+
+// TestnetMinDiffTarget is the F328 minimum-difficulty header
+// target, 2**228 (== TargetMax, kept as a distinct value so call
+// sites name the F328 rule; never mutate it in place).
+var TestnetMinDiffTarget = TargetPow2(228)
+
+// IsTestnetFingerprint reports whether fp is exactly the testnet
+// chain fingerprint (chain_id 3466b0fe). nil, mainnet, regtest
+// and any other bytes are false -- F328 fails closed.
+func IsTestnetFingerprint(fp []byte) bool {
+	return bytes.Equal(fp, ChainFingerprintTestnet)
+}

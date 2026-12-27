@@ -379,7 +379,9 @@ def validate_block(
                     f"TARGET-CHECK(regtest): header.target "
                     f"{block.header.target} != regtest_target "
                     f"{regtest_target} (TEST-ONLY)")
-        elif not verify_header_target(block.header, expected_target):
+        elif not verify_header_target(
+                block.header, expected_target, parent.timestamp,
+                chain_fingerprint):
             if block.header.target < 1 or block.header.target > config.TARGET_MAX:
                 reason = (f"TARGET-CHECK: target out of range [1, 2**228]: "
                           f"{block.header.target}")

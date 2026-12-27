@@ -245,6 +245,15 @@ type ChainState struct {
 	opened              bool
 	evictionsSinceCmpct int
 	s15Cache            map[[32]byte]*validation.Section15State
+	// F328 LWMA state-target caches, keyed by block hash (a hash
+	// pins its whole ancestry, so entries never need invalidation;
+	// pruned side branches only waste a bounded amount, see
+	// f328CacheStore). stateTargetCache[h] is block h's LWMA state
+	// target; expectedTargetCache[h] is the LWMA expected target
+	// for h's child. Values are never mutated in place -- copies
+	// go in and out.
+	stateTargetCache    map[[32]byte]*big.Int
+	expectedTargetCache map[[32]byte]*big.Int
 	lastReorgAlert      string
 	lastPersistErr      error
 }
@@ -318,9 +327,11 @@ func NewChainState(opts ChainOptions) (*ChainState, error) {
 		genesis: genesis, genesisHash: genesisHash,
 		records: map[[32]byte]*chainRecord{}, invalidSet: map[[32]byte]bool{},
 		utxoSet: utxo.NewUtxoSet(), utxoHeight: map[consensus.UTXOKey]int64{},
-		mempool:  map[[32]byte]mempoolEntry{},
-		orphans:  map[[32]byte]*orphanEntry{},
-		s15Cache: map[[32]byte]*validation.Section15State{},
+		mempool:             map[[32]byte]mempoolEntry{},
+		orphans:             map[[32]byte]*orphanEntry{},
+		s15Cache:            map[[32]byte]*validation.Section15State{},
+		stateTargetCache:    map[[32]byte]*big.Int{},
+		expectedTargetCache: map[[32]byte]*big.Int{},
 	}
 	c.orphanMaxBlocks = opts.OrphanMaxBlocks
 	if c.orphanMaxBlocks == 0 {
@@ -551,9 +562,24 @@ func (c *ChainState) ancestry(rec *chainRecord) []*chainRecord {
 	return out
 }
 
-// ExpectedTarget is the expected target at height. With parentHash
-// set, LWMA is computed over that branch's ancestry (side-chain
-// validation); otherwise over the main chain. Regtest is constant.
+// ExpectedTarget is the LWMA expected target at height. With
+// parentHash set, LWMA is computed over that branch's ancestry
+// (side-chain validation); otherwise over the main chain. Regtest
+// is constant.
+//
+// F328 state separation: the LWMA window targets and the prev
+// anchor are *state* targets, not header targets. A testnet
+// minimum-difficulty block (h >= 4409, parent gap >= 3600 s,
+// header target 2**228) has state target == its own LWMA expected
+// target, recursively; every other block's state target is its
+// header target. ExpectedTarget therefore always returns the LWMA
+// expectation -- never the 2**228 minimum -- and TARGET-CHECK
+// (consensus.VerifyHeaderTargetF328) is what additionally accepts
+// the minimum header target. Chainwork is unaffected: it is
+// computed from header targets everywhere (2**28 for an F328
+// block). On mainnet/regtest fingerprints no block is an F328
+// block, so state targets equal header targets and this reduces
+// to the pre-F328 computation (F322 window form).
 func (c *ChainState) ExpectedTarget(height int64, parentHash *[32]byte) (*big.Int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -567,51 +593,188 @@ func (c *ChainState) expectedTargetLocked(height int64, parentHash *[32]byte) (*
 	if height <= consensus.InitialWindowEndHeight {
 		return consensus.TargetPow2(224), nil
 	}
-	var stamps []int64
-	var windowTargets []*big.Int
-	var prevTarget *big.Int
+	var parent *chainRecord
 	if parentHash != nil {
-		parent := c.records[*parentHash]
+		parent = c.records[*parentHash]
 		if parent == nil {
 			return nil, fmt.Errorf("expected target: unknown parent %x", parentHash[:8])
-		}
-		prevTarget = parent.block.Header.Target
-		for cur := parent; cur != nil && len(stamps) < 61; {
-			stamps = append(stamps, int64(cur.block.Header.Timestamp))
-			if len(windowTargets) < 60 {
-				windowTargets = append(windowTargets, cur.block.Header.Target)
-			}
-			if cur.height() == 0 {
-				break
-			}
-			cur = c.records[cur.block.Header.PrevHash]
-		}
-		for i, j := 0, len(stamps)-1; i < j; i, j = i+1, j-1 {
-			stamps[i], stamps[j] = stamps[j], stamps[i]
-		}
-		for i, j := 0, len(windowTargets)-1; i < j; i, j = i+1, j-1 {
-			windowTargets[i], windowTargets[j] = windowTargets[j], windowTargets[i]
 		}
 	} else {
 		if height > int64(len(c.blocks)) {
 			return nil, fmt.Errorf("expected target: height %d beyond main chain %d", height, len(c.blocks))
 		}
-		prevTarget = c.blocks[height-1].Header.Target
-		for _, b := range c.blocks[height-61 : height] {
-			stamps = append(stamps, int64(b.Header.Timestamp))
+		ph, err := consensus.HeaderHash(&c.blocks[height-1].Header, c.Fingerprint)
+		if err != nil {
+			return nil, fmt.Errorf("expected target: parent header hash: %w", err)
 		}
-		for _, b := range c.blocks[height-60 : height] {
-			windowTargets = append(windowTargets, b.Header.Target)
+		var key [32]byte
+		copy(key[:], ph)
+		parent = c.records[key]
+		if parent == nil {
+			return nil, fmt.Errorf("expected target: main-chain parent h=%d not in record index", height-1)
 		}
 	}
-	if len(stamps) != 61 || len(windowTargets) != 60 {
-		return nil, fmt.Errorf("expected target: need 61 ancestor timestamps and 60 targets, got %d/%d", len(stamps), len(windowTargets))
+	// The expectation is for the parent's child. Callers pass
+	// height == parent.height()+1; height only selects the frozen
+	// window above, as before F328.
+	return c.newF328TargetSolver().expectedForChild(parent)
+}
+
+// f328CacheCap bounds each F328 cache; clearing is always safe
+// (entries recompute deterministically from ancestry, and the
+// per-call solver memo below prevents exponential recomputation
+// within one ExpectedTarget call even if a clear lands mid-call).
+const f328CacheCap = 16384
+
+func (c *ChainState) f328CacheStore(cache map[[32]byte]*big.Int, hash [32]byte, target *big.Int) {
+	if len(cache) > f328CacheCap {
+		for k := range cache {
+			delete(cache, k)
+		}
+	}
+	cache[hash] = new(big.Int).Set(target)
+}
+
+// f328TargetSolver computes LWMA expected/state targets by walking
+// PrevHash links from a parent record (61 steps per expectation,
+// never the whole ancestry). Recursion: state(block) of an F328
+// minimum-difficulty block is expected(block), which needs the
+// state targets of the 60 blocks before it; memoization (per-call,
+// plus the ChainState hash-keyed caches) keeps a run of
+// consecutive minimum-difficulty blocks linear instead of
+// exponential, and makes steady-state ExpectedTarget O(61) cache
+// hits per block. Recursion depth grows with the length of a
+// consecutive minimum-difficulty run (two frames per block); Go
+// stacks grow dynamically, but a pathological
+// multi-hundred-thousand-block stall run would use
+// correspondingly deep stack -- accepted, mirroring the Python
+// recursive+cache form.
+type f328TargetSolver struct {
+	chain *ChainState
+	// Per-call memos by block hash; values are solver-owned and
+	// never handed out without copying.
+	memoState    map[[32]byte]*big.Int
+	memoExpected map[[32]byte]*big.Int
+}
+
+func (c *ChainState) newF328TargetSolver() *f328TargetSolver {
+	if c.stateTargetCache == nil {
+		c.stateTargetCache = map[[32]byte]*big.Int{}
+	}
+	if c.expectedTargetCache == nil {
+		c.expectedTargetCache = map[[32]byte]*big.Int{}
+	}
+	return &f328TargetSolver{
+		chain:     c,
+		memoState: map[[32]byte]*big.Int{}, memoExpected: map[[32]byte]*big.Int{},
+	}
+}
+
+// stateOf returns rec's LWMA state target (fresh copy): its LWMA
+// expected target if it is an F328 minimum-difficulty block, else
+// its header target.
+func (s *f328TargetSolver) stateOf(rec *chainRecord) (*big.Int, error) {
+	if v, ok := s.memoState[rec.hash]; ok {
+		return new(big.Int).Set(v), nil
+	}
+	if v, ok := s.chain.stateTargetCache[rec.hash]; ok {
+		s.memoState[rec.hash] = new(big.Int).Set(v)
+		return new(big.Int).Set(v), nil
+	}
+	header := &rec.block.Header
+	var state *big.Int
+	isMinDiff := false
+	if rec.height() > 0 {
+		parent := s.chain.records[header.PrevHash]
+		if parent == nil {
+			return nil, fmt.Errorf("expected target: parent of h=%d not in record index", rec.height())
+		}
+		isMinDiff = consensus.IsF328MinDiffBlock(header, &parent.block.Header, s.chain.Fingerprint)
+		if isMinDiff {
+			expected, err := s.expectedForChild(parent)
+			if err != nil {
+				return nil, err
+			}
+			state = expected
+		}
+	}
+	if !isMinDiff {
+		if header.Target == nil || header.Target.Sign() < 1 {
+			return nil, fmt.Errorf("expected target: ancestor h=%d has invalid target %v",
+				rec.height(), header.Target)
+		}
+		state = new(big.Int).Set(header.Target)
+	}
+	s.memoState[rec.hash] = new(big.Int).Set(state)
+	s.chain.f328CacheStore(s.chain.stateTargetCache, rec.hash, state)
+	return state, nil
+}
+
+// expectedForChild returns the LWMA expected target for parent's
+// child (fresh copy), computed F322-style over the 60 state
+// targets of the window blocks (child-60..child-1, i.e. parent
+// and its 59 predecessors) with parent's state target as the
+// clamp anchor.
+func (s *f328TargetSolver) expectedForChild(parent *chainRecord) (*big.Int, error) {
+	childHeight := parent.height() + 1
+	if childHeight <= consensus.InitialWindowEndHeight {
+		return consensus.TargetPow2(224), nil
+	}
+	if v, ok := s.memoExpected[parent.hash]; ok {
+		return new(big.Int).Set(v), nil
+	}
+	if v, ok := s.chain.expectedTargetCache[parent.hash]; ok {
+		s.memoExpected[parent.hash] = new(big.Int).Set(v)
+		return new(big.Int).Set(v), nil
+	}
+	// Collect parent back through child-61: 61 records give the
+	// 61 timestamps (child-61..child-1) and the 60 window blocks
+	// (child-60..child-1), oldest first after reversal.
+	window := make([]*chainRecord, 0, 61)
+	for cur := parent; cur != nil && len(window) < 61; {
+		window = append(window, cur)
+		if cur.height() == 0 {
+			break
+		}
+		cur = s.chain.records[cur.block.Header.PrevHash]
+	}
+	if len(window) != 61 {
+		return nil, fmt.Errorf("expected target: need 61 ancestor timestamps and 60 targets, got %d records",
+			len(window))
+	}
+	for i, j := 0, len(window)-1; i < j; i, j = i+1, j-1 {
+		window[i], window[j] = window[j], window[i]
+	}
+	for i, rec := range window {
+		if rec.height() != childHeight-61+int64(i) {
+			return nil, fmt.Errorf("expected target: ancestry height %d at window offset %d, want %d",
+				rec.height(), i, childHeight-61+int64(i))
+		}
 	}
 	solveTimes := make([]int64, 60)
 	for i := range solveTimes {
-		solveTimes[i] = stamps[i+1] - stamps[i]
+		solveTimes[i] = int64(window[i+1].block.Header.Timestamp) -
+			int64(window[i].block.Header.Timestamp)
 	}
-	return difficulty.LWMATargetWindow(solveTimes, windowTargets, prevTarget)
+	windowTargets := make([]*big.Int, 60)
+	for i := range windowTargets {
+		state, err := s.stateOf(window[i+1])
+		if err != nil {
+			return nil, err
+		}
+		windowTargets[i] = state
+	}
+	prevState, err := s.stateOf(parent)
+	if err != nil {
+		return nil, err
+	}
+	expected, err := difficulty.LWMATargetWindow(solveTimes, windowTargets, prevState)
+	if err != nil {
+		return nil, err
+	}
+	s.memoExpected[parent.hash] = new(big.Int).Set(expected)
+	s.chain.f328CacheStore(s.chain.expectedTargetCache, parent.hash, expected)
+	return expected, nil
 }
 
 func (c *ChainState) ancestorTimestamps(parentHash [32]byte) []uint64 {

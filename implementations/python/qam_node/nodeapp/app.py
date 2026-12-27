@@ -222,7 +222,11 @@ class NodeApp:
             except ValueError as e:
                 raise RpcError(str(e)) from None
         if method == "getinfo":
+            _md = chain.min_diff_status()
             return {
+                "min_diff_eligible": _md["eligible"],
+                "min_diff_seconds_until": _md["seconds_until"],
+                "seconds_until": _md["seconds_until"],
                 "network": self.settings.network,
                 "chain_id_hex": self.settings.chain_id.hex(),
                 "fingerprint_hex": chain.fingerprint.hex(),

@@ -202,14 +202,54 @@ def verify_header_pow(header: BlockHeader,
     return ok
 
 
-def verify_header_target(header: BlockHeader, expected_target: int | None) -> bool:
-    """TARGET-CHECK (draft §2.1, F124/F141).
+def testnet_min_diff_eligible(height: int, timestamp: int,
+                              parent_timestamp: int | None,
+                              chain_fingerprint: bytes) -> bool:
+    """F328 eligibility: testnet fingerprint only (chain_id 3466b0fe),
+    height >= activation, and ``timestamp - parent_timestamp >= 3600``.
+
+    Mainnet/regtest fingerprints, a missing parent timestamp, and
+    pre-activation heights are never eligible. This is a pure predicate;
+    it does not by itself accept a header (see verify_header_target).
+    """
+    return (
+        chain_fingerprint == config.CHAIN_FINGERPRINT_TESTNET
+        and height >= config.TESTNET_MIN_DIFF_ACTIVATION_HEIGHT
+        and parent_timestamp is not None
+        and timestamp - parent_timestamp
+        >= config.TESTNET_MIN_DIFF_GAP_SECONDS)
+
+
+def is_testnet_min_diff_block(header: BlockHeader,
+                              parent_timestamp: int | None,
+                              chain_fingerprint: bytes) -> bool:
+    """True iff ``header`` is an F328 minimum-difficulty block: eligible
+    (see above) and ``header.target == TARGET_MAX`` (2**228). Chain
+    state accounting (LWMA window/prev anchor) keys off this predicate;
+    chainwork always uses the header target itself."""
+    return (
+        header.target == config.TESTNET_MIN_DIFF_TARGET
+        and testnet_min_diff_eligible(
+            header.height, header.timestamp, parent_timestamp,
+            chain_fingerprint))
+
+
+def verify_header_target(header: BlockHeader, expected_target: int | None,
+                         parent_timestamp: int | None = None,
+                         chain_fingerprint: bytes =
+                         config.CHAIN_FINGERPRINT_MAINNET) -> bool:
+    """TARGET-CHECK (draft §2.1, F124/F141; F328 testnet min-diff).
 
     Also enforces ``1 <= target <= 2**228`` (target = 0 invalid, target >
     2**228 invalid). h <= 60: only ``header.target == 2**224`` is checked
     (``expected_target`` is ignored there — the frozen value is the rule).
-    h >= 61: ``header.target == expected_target``; ``expected_target is
-    None`` fails closed.
+    h >= 61: ``header.target == expected_target``, OR — F328, testnet
+    fingerprint only, h >= 4409, ``header.timestamp - parent_timestamp
+    >= 3600`` — ``header.target == TARGET_MAX``. ``expected_target is
+    None`` fails closed even for a would-be min-diff block (its LWMA
+    state target would be unknown). The default fingerprint is mainnet,
+    so callers that do not pass parent_timestamp/chain_fingerprint get
+    the pre-F328 rule exactly (fail closed, never a min-diff allowance).
     """
     if header.target < 1 or header.target > config.TARGET_MAX:
         return False
@@ -217,7 +257,10 @@ def verify_header_target(header: BlockHeader, expected_target: int | None) -> bo
         return header.target == config.TARGET_INITIAL
     if expected_target is None:
         return False
-    return header.target == expected_target
+    if header.target == expected_target:
+        return True
+    return is_testnet_min_diff_block(
+        header, parent_timestamp, chain_fingerprint)
 
 
 def _median_upper(values: list[int]) -> int:
@@ -378,7 +421,9 @@ def validate_header(header: BlockHeader, parent: BlockHeader | None,
                 False, f"TARGET-CHECK(regtest): header.target "
                 f"{header.target} != regtest_target {regtest_target} "
                 f"(TEST-ONLY)")
-    elif not verify_header_target(header, expected_target):
+    elif not verify_header_target(
+            header, expected_target, parent.timestamp,
+            chain_fingerprint):
         if header.target < 1 or header.target > config.TARGET_MAX:
             reason = (f"TARGET-CHECK: target out of range [1, 2**228]: "
                       f"{header.target}")

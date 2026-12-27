@@ -460,7 +460,13 @@ func ValidateBlock(block *Block, parent *consensus.BlockHeader, expectedTarget *
 				return fail(fmt.Sprintf("TARGET-CHECK: header.target %v != regtest target %v (TEST-ONLY)",
 					block.Header.Target, opts.RegtestTarget))
 			}
-		} else if !consensus.VerifyHeaderTarget(&block.Header, expectedTarget) {
+		} else if !consensus.VerifyHeaderTargetF328(&block.Header, parent, expectedTarget, fp) {
+			// F328: testnet fingerprint only, h >= 4409, parent
+			// gap >= 3600 s -- target == 2**228 may replace the
+			// LWMA expectedTarget (which stays the state target).
+			// fp defaults to mainnet above, so a nil fingerprint
+			// can never take the F328 branch; the regtest hook
+			// above likewise pre-empts it.
 			var reason string
 			switch {
 			case block.Header.Target == nil || block.Header.Target.Sign() < 1 || block.Header.Target.Cmp(consensus.TargetMax) > 0:
@@ -469,8 +475,12 @@ func ValidateBlock(block *Block, parent *consensus.BlockHeader, expectedTarget *
 				reason = fmt.Sprintf("TARGET-CHECK: h=%d <= 60 requires target == 2**224, got %v",
 					block.Header.Height, block.Header.Target)
 			default:
-				reason = fmt.Sprintf("TARGET-CHECK: header.target %v != expected_target %v",
-					block.Header.Target, expectedTarget)
+				reason = fmt.Sprintf("TARGET-CHECK: header.target %v != expected_target %v "+
+					"(F328 testnet minimum 2**228 needs testnet fingerprint, h >= %d, "+
+					"parent gap >= %d s)",
+					block.Header.Target, expectedTarget,
+					consensus.F328TestnetMinDiffActivationHeight,
+					consensus.F328TestnetMinDiffGapSeconds)
 			}
 			return fail(reason)
 		}

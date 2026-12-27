@@ -48,6 +48,13 @@ LWMA_WEIGHT_SUM: int = 1_830  # LWMA 权重和（草案 §2.2 / F25 联动表）
 LWMA_CLAMP_MIN_SECONDS: int = 1  # LWMA t_avg 钳制下限（F31：[1, 180]）
 LWMA_CLAMP_MAX_SECONDS: int = 180  # LWMA t_avg 钳制上限（F31：720 秒 → 180 秒）
 INITIAL_WINDOW_END_HEIGHT: int = 60  # h ≤ 60 冻结，h = 61 起 LWMA 正常计算
+# F328 测试网最低难度（仅 chain_id 3466b0fe / CHAIN_FINGERPRINT_TESTNET）：
+# h >= 4409 且与父块间隔 >= 3600 秒时，块头 target 可为 TARGET_MAX
+# 代替 LWMA expected；主网/regtest 永不适用。LWMA 状态记账见
+# nodeapp.chain（最低难度块状态 target = 其 LWMA expected）。
+TESTNET_MIN_DIFF_ACTIVATION_HEIGHT: int = 4409
+TESTNET_MIN_DIFF_GAP_SECONDS: int = 3600
+TESTNET_MIN_DIFF_TARGET: int = TARGET_MAX  # 2**228
 
 # ---------------------------------------------------------------------------
 # 奖励与发行（草案 §1.1，F25 方案 A，已裁决）

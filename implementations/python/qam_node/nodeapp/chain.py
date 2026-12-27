@@ -82,6 +82,8 @@ from qam_node.consensus.header import (
     TIMESTAMP_PAST_LAG_LIMIT_SECONDS,
     chainwork as block_work,
     header_hash,
+    is_testnet_min_diff_block,
+    testnet_min_diff_eligible,
     validate_header,
     verify_header_pow,
 )
@@ -248,6 +250,12 @@ class ChainState:
         self.section15_params = section15_params
         self._s15_verify_cache: dict = {}
         self._s15_state_cache: dict[bytes, Section15State] = {}
+        # F328: LWMA state-target / expected-target caches, keyed by
+        # block hash / (height, parent hash). Both are pure functions of
+        # the ancestry fixed by prev_hash, so entries stay valid across
+        # reorgs and side/main status changes.
+        self._state_target_cache: dict[bytes, int] = {}
+        self._expected_target_cache: dict[tuple[int, bytes], int] = {}
         self.datadir = Path(datadir)
         self.network = network
         self.regtest_target = regtest_target if network == "regtest" else None
@@ -384,36 +392,136 @@ class ChainState:
             cur = self._records.get(cur.parent_hash)
         return cur if cur is not None and cur.height == height else None
 
+    # -- F328 测试网最低难度：状态 target 与 LWMA expected 分离 ----------
+    def _state_target_of_record(self, rec: _Record) -> int:
+        """LWMA 状态记账用的 target（F328 状态分离）。
+
+        最低难度块（testnet 指纹、h >= 4409、间隔 >= 3600、块头
+        target == TARGET_MAX）的状态 target = 它自己的 LWMA expected
+        （递归计算 + 按块哈希缓存）；其余块（含主网/regtest、激活前、
+        间隔不足、以及用 expected 挖出的块）状态 target = 块头
+        target。chainwork 不走这里，恒按块头 target（见 block_work
+        调用处），故最低难度块 chainwork = 2**256 // 2**228 = 2**28。
+        """
+        cached = self._state_target_cache.get(rec.hash)
+        if cached is not None:
+            return cached
+        header = rec.block.header
+        state = header.target
+        if header.target == config.TESTNET_MIN_DIFF_TARGET:
+            parent = self._records.get(rec.parent_hash)
+            if parent is not None and is_testnet_min_diff_block(
+                    header, parent.block.header.timestamp,
+                    self.fingerprint):
+                state = self.expected_target(rec.height, rec.parent_hash)
+        self._f328_cache_put(self._state_target_cache, rec.hash, state)
+        return state
+
+    @staticmethod
+    def _f328_cache_put(cache: dict, key, value) -> None:
+        # Bounded FIFO eviction (oldest first): recent entries are the
+        # ones LWMA windows/recursion actually re-read, so evicting the
+        # oldest 10% at 100k entries cannot cascade into recomputation
+        # of the whole ancestry.
+        if len(cache) >= 100_000 and key not in cache:
+            for old_key in list(cache)[:10_000]:
+                del cache[old_key]
+        cache[key] = value
+
     def expected_target(self, height: int,
                         parent_hash: bytes | None = None) -> int:
-        """高度 height 块的期望 target。parent_hash 给定时按该分支
-        祖先算 LWMA（侧链验证用）；否则按主链。regtest 恒定。"""
+        """高度 height 块的 LWMA 期望 target。parent_hash 给定时按该
+        分支祖先算 LWMA（侧链验证用）；否则按主链。regtest 恒定。
+
+        F328 状态分离：窗口 60 块 target 与 prev 锚一律用状态 target
+        （最低难度块记其 LWMA expected，见 _state_target_of_record），
+        不用块头 TARGET_MAX 污染 LWMA；解题间隔 s_i 照旧由时间戳差
+        给出、钳制 [1, 180] 在 lwma_target 内不变。结果按
+        (height, parent_hash) 缓存，递归只向更低高度走，必终止。
+        """
         if self.network == "regtest":
             assert self.regtest_target is not None
             return self.regtest_target
         if height <= config.INITIAL_WINDOW_END_HEIGHT:
             return config.TARGET_INITIAL
-        if parent_hash is not None:
+        with self.lock:
+            if parent_hash is None:
+                parent_block = self.blocks[height - 1]
+                parent_hash = header_hash(
+                    parent_block.header, self.fingerprint)
+            cache_key = (height, parent_hash)
+            cached = self._expected_target_cache.get(cache_key)
+            if cached is not None:
+                return cached
             parent = self._records[parent_hash]
-            stamps = []
-            targets = []
+            recs: list[_Record] = []
             cur: _Record | None = parent
-            while cur is not None and len(stamps) < 61:
-                stamps.append(cur.block.header.timestamp)
-                if len(targets) < 60:
-                    targets.append(cur.block.header.target)
+            while cur is not None and len(recs) < 61:
+                recs.append(cur)
                 cur = self._records.get(cur.parent_hash)
-            stamps.reverse()  # 最旧在前，共 61 个（h-61..h-1）
-            targets.reverse()  # 窗口 60 块 target（h-60..h-1），F322
+            recs.reverse()  # 最旧在前，共 61 个（h-61..h-1）
+            stamps = [r.block.header.timestamp for r in recs]
             solve_times = [stamps[i + 1] - stamps[i] for i in range(60)]
-            return lwma_target(
-                solve_times, parent.block.header.target, targets)
-        stamps = [b.header.timestamp for b in self.blocks[height - 61:height]]
-        solve_times = [stamps[i + 1] - stamps[i] for i in range(60)]
-        targets = [b.header.target
-                   for b in self.blocks[height - 60:height]]
-        return lwma_target(
-            solve_times, self.blocks[height - 1].header.target, targets)
+            # 窗口 60 块（h-60..h-1）状态 target（F322 mean-target
+            # 基数 + F328 状态分离）；prev 锚 = 父块状态 target。
+            targets = [self._state_target_of_record(r)
+                       for r in recs[-60:]]
+            result = lwma_target(
+                solve_times, self._state_target_of_record(parent),
+                targets)
+            self._f328_cache_put(
+                self._expected_target_cache, cache_key, result)
+            return result
+
+    def min_diff_status(self, now: float | None = None) -> dict:
+        """F328 下一块最低难度资格的真实状态（矿工/getwork/面板共用）。
+
+        返回 dict：eligible（现在挖下一块可用 TARGET_MAX）、
+        seconds_until（距资格还差几秒；已资格为 0；网络/高度永不
+        资格时为 None）、next_height、expected_target（LWMA）、
+        mining_target（现在挖矿应写的块头 target）。资格口径与共识
+        一致：testnet 指纹、next_height >= 4409、now - 父块 ts >=
+        3600；模板时间戳 >= now，故模板间隔只会更大、不会假资格。
+        """
+        with self.lock:
+            height = self.height + 1
+            parent_ts = (self.blocks[-1].header.timestamp
+                         if self.blocks else None)
+            now_i = int(self._now() if now is None else now)
+            expected = self.expected_target(height) if self.blocks \
+                else config.TARGET_INITIAL
+            applicable = (
+                self.fingerprint == config.CHAIN_FINGERPRINT_TESTNET
+                and height
+                >= config.TESTNET_MIN_DIFF_ACTIVATION_HEIGHT
+                and parent_ts is not None)
+            eligible = bool(applicable and testnet_min_diff_eligible(
+                height, now_i, parent_ts, self.fingerprint))
+            if eligible:
+                seconds_until: int | None = 0
+            elif applicable:
+                seconds_until = max(
+                    0, parent_ts
+                    + config.TESTNET_MIN_DIFF_GAP_SECONDS - now_i)
+            else:
+                seconds_until = None
+            return {
+                "eligible": eligible,
+                "seconds_until": seconds_until,
+                "next_height": height,
+                "parent_timestamp": parent_ts,
+                "expected_target": expected,
+                "mining_target": (config.TESTNET_MIN_DIFF_TARGET
+                                  if eligible else expected),
+            }
+
+    def mining_target(self, now: float | None = None) -> int:
+        """现在挖下一块应写的块头 target（F328 资格时 TARGET_MAX，
+        否则 LWMA expected；regtest 恒 regtest_target）。"""
+        if self.network == "regtest":
+            assert self.regtest_target is not None
+            return self.regtest_target
+        return self.min_diff_status(now)["mining_target"]
 
     def ancestor_timestamps(
             self, parent_hash: bytes | None = None) -> tuple[int, ...]:

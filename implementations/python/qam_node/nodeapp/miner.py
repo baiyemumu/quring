@@ -156,9 +156,14 @@ class Miner:
             stamps = sorted(b.header.timestamp for b in chain.blocks[-11:])
             median = stamps[len(stamps) // 2] if stamps else 0
             ts = max(int(now if now is not None else time.time()), median + 1)
+            # F328: testnet, height >= 4409 and now - parent_ts >=
+            # 3600 -> mine at TARGET_MAX; otherwise LWMA expected
+            # (regtest unchanged). Eligibility uses `now` (template
+            # ts >= now, so the header gap is never smaller).
             header = BlockHeader(
                 height=height, prev_hash=chain.tip_hash, timestamp=ts,
-                target=chain.expected_target(height), nonce=0,
+                target=chain.mining_target(
+                    now if now is not None else time.time()), nonce=0,
                 merkle_root=compute_tx_root(txids, chain.fingerprint),
                 extra_data=b"")
             return Block(header, txs)

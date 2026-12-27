@@ -124,13 +124,68 @@ func HeaderHash(header *BlockHeader, chainFingerprint []byte) ([]byte, error) {
 	return h.Sum(nil), nil
 }
 
-// VerifyHeaderTarget implements TARGET-CHECK (draft §2.1, F124/F141).
-// It also enforces 1 <= target <= 2**228 (target = 0 invalid, target >
-// 2**228 invalid). h <= 60: only header.Target == 2**224 is checked
-// (expectedTarget is ignored there — the frozen value is the rule).
-// h >= 61: header.Target == expectedTarget; expectedTarget == nil
-// fails closed.
+// F328MinDiffEligible reports whether header may use the F328
+// testnet minimum-difficulty target (2**228) instead of the LWMA
+// expected target: exact testnet fingerprint (chain_id 3466b0fe),
+// height >= 4409, header is parent's child, and
+// header.Timestamp - parent.Timestamp >= 3600 s. Mainnet, regtest,
+// a nil fingerprint, pre-activation heights and shorter gaps are
+// all ineligible -- the rule fails closed. Eligibility alone does
+// not check the header target value; see VerifyHeaderTargetF328.
+func F328MinDiffEligible(header, parent *BlockHeader, chainFingerprint []byte) bool {
+	if header == nil || parent == nil {
+		return false
+	}
+	if !IsTestnetFingerprint(chainFingerprint) {
+		return false
+	}
+	if header.Height < F328TestnetMinDiffActivationHeight {
+		return false
+	}
+	if header.Height != parent.Height+1 {
+		return false
+	}
+	if header.Timestamp < parent.Timestamp {
+		return false
+	}
+	return header.Timestamp-parent.Timestamp >= F328TestnetMinDiffGapSeconds
+}
+
+// IsF328MinDiffBlock reports whether header actually is an F328
+// minimum-difficulty block: eligible (above) and carrying
+// target == 2**228. Its LWMA state target is its LWMA expected
+// target, not 2**228 (state separation, nodeapp ExpectedTarget);
+// its chainwork still uses the header target (2**28).
+func IsF328MinDiffBlock(header, parent *BlockHeader, chainFingerprint []byte) bool {
+	return header != nil && header.Target != nil &&
+		header.Target.Cmp(TestnetMinDiffTarget) == 0 &&
+		F328MinDiffEligible(header, parent, chainFingerprint)
+}
+
+// VerifyHeaderTarget implements TARGET-CHECK (draft §2.1, F124/F141)
+// without F328 context (no parent / fingerprint): the F328 testnet
+// minimum-difficulty alternative can never pass through this entry
+// point. Callers validating a real block must use
+// VerifyHeaderTargetF328 with the parent header and the chain
+// fingerprint. It also enforces 1 <= target <= 2**228 (target = 0
+// invalid, target > 2**228 invalid). h <= 60: only
+// header.Target == 2**224 is checked (expectedTarget is ignored
+// there — the frozen value is the rule). h >= 61:
+// header.Target == expectedTarget; expectedTarget == nil fails
+// closed.
 func VerifyHeaderTarget(header *BlockHeader, expectedTarget *big.Int) bool {
+	return VerifyHeaderTargetF328(header, nil, expectedTarget, nil)
+}
+
+// VerifyHeaderTargetF328 is TARGET-CHECK with F328: as
+// VerifyHeaderTarget, plus -- testnet fingerprint only, height
+// >= 4409, timestamp at least 3600 s after parent --
+// header.Target == 2**228 is accepted instead of the LWMA
+// expectedTarget. expectedTarget must still be non-nil for
+// h >= 61 (fail closed: the caller must have computed the LWMA
+// state expectation, which later blocks' state targets depend
+// on). Mainnet and regtest never take the F328 branch.
+func VerifyHeaderTargetF328(header, parent *BlockHeader, expectedTarget *big.Int, chainFingerprint []byte) bool {
 	if header == nil || header.Target == nil {
 		return false
 	}
@@ -143,7 +198,10 @@ func VerifyHeaderTarget(header *BlockHeader, expectedTarget *big.Int) bool {
 	if expectedTarget == nil {
 		return false
 	}
-	return header.Target.Cmp(expectedTarget) == 0
+	if header.Target.Cmp(expectedTarget) == 0 {
+		return true
+	}
+	return IsF328MinDiffBlock(header, parent, chainFingerprint)
 }
 
 // MedianUpper returns the median of values, upper median for even
@@ -237,7 +295,11 @@ type PoWVerifier func(header *BlockHeader, headerHash []byte) bool
 // ValidateHeaderOptions tunes ValidateHeader.
 type ValidateHeaderOptions struct {
 	// ExpectedTarget is the LWMA target for h >= 61; nil fails closed
-	// there (ignored for h <= 60, where 2**224 is the rule).
+	// there (ignored for h <= 60, where 2**224 is the rule). F328:
+	// on the testnet fingerprint at h >= 4409 with a >= 3600 s
+	// parent gap, header.Target == 2**228 is accepted instead of
+	// ExpectedTarget (which must still be supplied; it remains the
+	// block's LWMA state target).
 	ExpectedTarget *big.Int
 	// AncestorTimestamps are the timestamps of the ancestors older
 	// than parent, newest first; at most 10 are used (MTP window).
@@ -351,7 +413,7 @@ func ValidateHeader(header, parent *BlockHeader, opts ValidateHeaderOptions) Hea
 			return fail(fmt.Sprintf("TARGET-CHECK: header.target %v != regtest target %v (TEST-ONLY)",
 				header.Target, opts.RegtestTarget))
 		}
-	} else if !VerifyHeaderTarget(header, opts.ExpectedTarget) {
+	} else if !VerifyHeaderTargetF328(header, parent, opts.ExpectedTarget, fp) {
 		var reason string
 		switch {
 		case header.Target == nil || header.Target.Sign() < 1 || header.Target.Cmp(TargetMax) > 0:
@@ -360,8 +422,11 @@ func ValidateHeader(header, parent *BlockHeader, opts ValidateHeaderOptions) Hea
 			reason = fmt.Sprintf("TARGET-CHECK: h=%d <= 60 requires target == 2**224, got %v",
 				header.Height, header.Target)
 		default:
-			reason = fmt.Sprintf("TARGET-CHECK: header.target %v != expected_target %v",
-				header.Target, opts.ExpectedTarget)
+			reason = fmt.Sprintf("TARGET-CHECK: header.target %v != expected_target %v "+
+				"(F328 testnet minimum 2**228 needs testnet fingerprint, h >= %d, "+
+				"parent gap >= %d s)",
+				header.Target, opts.ExpectedTarget,
+				F328TestnetMinDiffActivationHeight, F328TestnetMinDiffGapSeconds)
 		}
 		return fail(reason)
 	}

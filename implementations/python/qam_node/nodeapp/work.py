@@ -35,6 +35,9 @@ class _Job:
     issued_at: int
     expires_at: int
     submitted: set[int] = field(default_factory=set)
+    # F328: this job's template was built min-diff eligible
+    # (header target == TARGET_MAX under the eligibility rule).
+    min_diff_eligible: bool = False
 
 
 class WorkManager:
@@ -68,15 +71,17 @@ class WorkManager:
 
     def _current_job(self, now: int) -> _Job:
         chain = self.chain
+        status = chain.min_diff_status(now)
         key = (chain.tip_hash, chain.height, len(chain.mempool),
-               now // TEMPLATE_TIME_BUCKET)
+               now // TEMPLATE_TIME_BUCKET, status["eligible"])
         if self._current is not None and self._cache_key == key \
                 and now <= self._current.expires_at:
             return self._current
         block = self.miner.build_template(now=float(now))
         job = _Job(job_id=secrets.token_hex(16), block=block,
                    header_hash=header_hash(block.header, chain.fingerprint),
-                   issued_at=now, expires_at=now + JOB_TTL_SECONDS)
+                   issued_at=now, expires_at=now + JOB_TTL_SECONDS,
+                   min_diff_eligible=bool(status["eligible"]))
         self._jobs[job.job_id] = job
         self._current = job
         self._cache_key = key
@@ -90,7 +95,13 @@ class WorkManager:
     def getmininginfo(self, params: dict) -> dict:
         chain = self.chain
         height = chain.height + 1
-        target = chain.expected_target(height)
+        # F328: target_* is the target a miner should mine NOW
+        # (TARGET_MAX when min-diff eligible, else LWMA expected);
+        # expected_target_* and min_diff_* expose the underlying
+        # state. Additive fields only; existing names unchanged.
+        status = chain.min_diff_status()
+        target = status["mining_target"]
+        expected = status["expected_target"]
         epoch = height // ethash.EPOCH_LENGTH
         return {
             "version": 1,
@@ -106,6 +117,11 @@ class WorkManager:
             "cache_size_bytes": ethash.get_cachesize(epoch),
             "target_hex": f"{target:064x}",
             "target_decimal": str(target),
+            "expected_target_hex": f"{expected:064x}",
+            "expected_target_decimal": str(expected),
+            "min_diff_eligible": status["eligible"],
+            "min_diff_seconds_until": status["seconds_until"],
+            "seconds_until": status["seconds_until"],
             "expected_attempts": str((1 << 256) // target),
             "block_time_target_seconds": 30,
             "mining_mode": self.mode,
@@ -139,6 +155,11 @@ class WorkManager:
             "prev_hash_hex": h.prev_hash.hex(),
             "merkle_root_hex": h.merkle_root.hex(),
             "target_hex": f"{h.target:064x}",
+            "min_diff_eligible": job.min_diff_eligible,
+            "min_diff_seconds_until":
+                chain.min_diff_status(now)["seconds_until"],
+            "seconds_until":
+                chain.min_diff_status(now)["seconds_until"],
             "epoch": epoch,
             "seedhash_hex": ethash.get_seedhash(h.height).hex(),
             "dag_size_bytes": ethash.get_datasize(epoch),
