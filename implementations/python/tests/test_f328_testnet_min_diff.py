@@ -18,7 +18,7 @@ from qam_node.consensus.header import (
     chainwork,
     header_hash,
     is_testnet_min_diff_block,
-    testnet_min_diff_eligible,
+    testnet_min_diff_eligible as min_diff_eligible,
     verify_header_target,
 )
 from qam_node.difficulty.lwma import lwma_target
@@ -54,7 +54,7 @@ def test_gap_3599_rejected_3600_accepted():
     for gap, want in ((3599, False), (3600, True), (3601, True)):
         h = hdr(H_ACT, PARENT_TS + gap, MAX)
         assert verify_header_target(h, T, PARENT_TS, TESTNET) is want
-        assert testnet_min_diff_eligible(
+        assert min_diff_eligible(
             H_ACT, PARENT_TS + gap, PARENT_TS, TESTNET) is want
         assert is_testnet_min_diff_block(h, PARENT_TS, TESTNET) is want
 
@@ -63,7 +63,7 @@ def test_mainnet_and_regtest_never():
     h = hdr(H_ACT, PARENT_TS + GAP, MAX)
     for fp in (MAINNET, REGTEST):
         assert not verify_header_target(h, T, PARENT_TS, fp)
-        assert not testnet_min_diff_eligible(
+        assert not min_diff_eligible(
             H_ACT, PARENT_TS + GAP, PARENT_TS, fp)
     # Default arguments (pre-F328 callers) fail closed.
     assert not verify_header_target(h, T)

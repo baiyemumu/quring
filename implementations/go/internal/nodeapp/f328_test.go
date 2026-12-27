@@ -214,6 +214,140 @@ func TestF328MainnetNoStateSeparation(t *testing.T) {
 	}
 }
 
+// f328MiningChain builds a ChainState whose main chain is the
+// synthetic steady ancestry up to tip (30 s blocks, target
+// 2**224, so the LWMA expectation for the next block is 2**224),
+// keyed so the public ExpectedTarget/MinDiffStatus path finds the
+// tip record by its real header hash.
+func f328MiningChain(t *testing.T, tip int64, network string, fp []byte,
+	regtestTarget *big.Int) (*ChainState, int64) {
+	t.Helper()
+	records := f328Ancestry(tip)
+	chain := &ChainState{
+		Network: network, Fingerprint: fp, regtestTarget: regtestTarget,
+		records: map[[32]byte]*chainRecord{},
+	}
+	for _, rec := range records {
+		chain.records[rec.hash] = rec
+		chain.blocks = append(chain.blocks, rec.block)
+	}
+	tipHash, err := consensus.HeaderHash(&records[tip].block.Header, fp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key [32]byte
+	copy(key[:], tipHash)
+	chain.records[key] = records[tip]
+	return chain, int64(records[tip].block.Header.Timestamp)
+}
+
+// Template selection (Python mining_target/min_diff_status
+// parity): the next template carries 2**228 iff the consensus
+// F328 predicate holds for it; ExpectedTarget stays the LWMA
+// expectation either way (state separation untouched).
+func TestF328MiningTargetSelection(t *testing.T) {
+	testnet := consensus.ChainFingerprintTestnet
+	cases := []struct {
+		name          string
+		tip           int64
+		network       string
+		fp            []byte
+		regtestTarget *big.Int
+		gap           int64 // now - parent timestamp
+		wantEligible  bool
+		wantSeconds   *int64 // nil = never eligible for this height
+		wantMiningPow uint
+		wantExpectPow uint
+	}{
+		{"testnet gap 3600 selects minimum", 4408, "testnet", testnet,
+			nil, 3600, true, ptrInt64(0), 228, 224},
+		{"testnet gap 3601 selects minimum", 4408, "testnet", testnet,
+			nil, 3601, true, ptrInt64(0), 228, 224},
+		{"testnet gap 3599 keeps LWMA", 4408, "testnet", testnet,
+			nil, 3599, false, ptrInt64(1), 224, 224},
+		{"mainnet gap 3600 never", 4408, "mainnet",
+			consensus.ChainFingerprintMainnet, nil, 3600,
+			false, nil, 224, 224},
+		{"regtest gap 3600 keeps regtest target", 4408, "regtest",
+			consensus.ChainFingerprintRegtest, consensus.TargetPow2(254),
+			3600, false, nil, 254, 254},
+		{"pre-activation next h=4408 never", 4407, "testnet", testnet,
+			nil, 3600, false, nil, 224, 224},
+		{"pre-activation long stall never", 4407, "testnet", testnet,
+			nil, 100000, false, nil, 224, 224},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			chain, parentTS := f328MiningChain(t, tc.tip, tc.network,
+				tc.fp, tc.regtestTarget)
+			now := float64(parentTS + tc.gap)
+			status, err := chain.MinDiffStatusAt(now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status.NextHeight != tc.tip+1 {
+				t.Errorf("NextHeight = %d, want %d", status.NextHeight, tc.tip+1)
+			}
+			if status.ParentTimestamp == nil || *status.ParentTimestamp != parentTS {
+				t.Errorf("ParentTimestamp = %v, want %d", status.ParentTimestamp, parentTS)
+			}
+			if status.Eligible != tc.wantEligible {
+				t.Errorf("Eligible = %v, want %v", status.Eligible, tc.wantEligible)
+			}
+			switch {
+			case tc.wantSeconds == nil && status.SecondsUntil != nil:
+				t.Errorf("SecondsUntil = %d, want nil (never)", *status.SecondsUntil)
+			case tc.wantSeconds != nil && status.SecondsUntil == nil:
+				t.Errorf("SecondsUntil = nil, want %d", *tc.wantSeconds)
+			case tc.wantSeconds != nil && *status.SecondsUntil != *tc.wantSeconds:
+				t.Errorf("SecondsUntil = %d, want %d",
+					*status.SecondsUntil, *tc.wantSeconds)
+			}
+			if want := consensus.TargetPow2(tc.wantMiningPow); status.MiningTarget.Cmp(want) != 0 {
+				t.Errorf("MiningTarget = %v, want 2**%d",
+					status.MiningTarget, tc.wantMiningPow)
+			}
+			if want := consensus.TargetPow2(tc.wantExpectPow); status.ExpectedTarget.Cmp(want) != 0 {
+				t.Errorf("ExpectedTarget = %v, want 2**%d (state separation)",
+					status.ExpectedTarget, tc.wantExpectPow)
+			}
+			mining, err := chain.MiningTargetAt(now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mining.Cmp(status.MiningTarget) != 0 {
+				t.Errorf("MiningTargetAt = %v, want status mining target %v",
+					mining, status.MiningTarget)
+			}
+		})
+	}
+}
+
+// Returned targets are copies: mutating one must not poison the
+// package-level minimum or later calls.
+func TestF328MiningTargetReturnsCopies(t *testing.T) {
+	chain, parentTS := f328MiningChain(t, 4408, "testnet",
+		consensus.ChainFingerprintTestnet, nil)
+	now := float64(parentTS + 3600)
+	first, err := chain.MiningTargetAt(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.SetInt64(1)
+	second, err := chain.MiningTargetAt(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Cmp(consensus.TargetPow2(228)) != 0 {
+		t.Errorf("MiningTargetAt after caller mutation = %v, want 2**228", second)
+	}
+	if consensus.TestnetMinDiffTarget.Cmp(consensus.TargetPow2(228)) != 0 {
+		t.Errorf("TestnetMinDiffTarget mutated: %v", consensus.TestnetMinDiffTarget)
+	}
+}
+
+func ptrInt64(v int64) *int64 { return &v }
+
 // Pre-activation: an h=4408 minimum-target block (invalid under
 // TARGET-CHECK unless its expectation was 2**228) is not an F328
 // block, so its state target is its header target.

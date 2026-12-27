@@ -586,6 +586,112 @@ func (c *ChainState) ExpectedTarget(height int64, parentHash *[32]byte) (*big.In
 	return c.expectedTargetLocked(height, parentHash)
 }
 
+// MinDiffStatus is the F328 minimum-difficulty status of the next
+// block template, mirroring Python ChainState.min_diff_status
+// (miner/getwork/panel share it there). ExpectedTarget is the LWMA
+// expectation (state separation: it never becomes the minimum);
+// MiningTarget is the header target a template built now must
+// carry -- 2**228 iff Eligible, else ExpectedTarget (regtest:
+// the constant regtest target, via ExpectedTarget). SecondsUntil
+// is 0 when eligible, the remaining parent-gap seconds when the
+// rule can still become eligible for this next height, and nil
+// when it never can (non-testnet fingerprint, pre-activation
+// height, or no parent). ParentTimestamp is nil before genesis.
+// Targets are fresh copies; mutating them affects nothing.
+type MinDiffStatus struct {
+	Eligible        bool
+	SecondsUntil    *int64
+	NextHeight      int64
+	ParentTimestamp *int64
+	ExpectedTarget  *big.Int
+	MiningTarget    *big.Int
+}
+
+// MinDiffStatus reports the next template's F328 status at the
+// chain clock's now. See MinDiffStatusAt.
+func (c *ChainState) MinDiffStatus() (MinDiffStatus, error) {
+	return c.MinDiffStatusAt(c.now())
+}
+
+// MinDiffStatusAt reports the next template's F328 status as of
+// now (unix seconds, fractional; truncated like Python int(now)).
+// Eligibility is exactly the consensus predicate
+// (consensus.F328MinDiffEligible) applied to a would-be header at
+// NextHeight timestamped now: exact testnet fingerprint,
+// NextHeight >= 4409, now - parent timestamp >= 3600 s. Mainnet
+// and regtest fingerprints are never eligible. A template whose
+// header timestamp is >= now (Python build_template uses
+// max(now, MTP+1)) therefore keeps the eligibility reported here;
+// a template timestamped before now must be re-checked.
+func (c *ChainState) MinDiffStatusAt(now float64) (MinDiffStatus, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Network == "regtest" && c.regtestTarget == nil {
+		return MinDiffStatus{}, fmt.Errorf("mining target: regtest chain without regtest target")
+	}
+	height := c.heightLocked() + 1
+	expected, err := c.expectedTargetLocked(height, nil)
+	if err != nil {
+		return MinDiffStatus{}, err
+	}
+	status := MinDiffStatus{
+		NextHeight:     height,
+		ExpectedTarget: new(big.Int).Set(expected),
+		MiningTarget:   new(big.Int).Set(expected),
+	}
+	if len(c.blocks) == 0 {
+		return status, nil
+	}
+	parent := &c.blocks[len(c.blocks)-1].Header
+	parentTS := int64(parent.Timestamp)
+	status.ParentTimestamp = &parentTS
+	applicable := consensus.IsTestnetFingerprint(c.Fingerprint) &&
+		height >= consensus.F328TestnetMinDiffActivationHeight
+	if !applicable {
+		return status, nil
+	}
+	nowI := int64(now)
+	if nowI >= 0 {
+		wouldBe := consensus.BlockHeader{
+			Height:    uint64(height),
+			Timestamp: uint64(nowI),
+		}
+		status.Eligible = consensus.F328MinDiffEligible(&wouldBe, parent, c.Fingerprint)
+	}
+	if status.Eligible {
+		zero := int64(0)
+		status.SecondsUntil = &zero
+		status.MiningTarget = new(big.Int).Set(consensus.TestnetMinDiffTarget)
+	} else {
+		until := parentTS + consensus.F328TestnetMinDiffGapSeconds - nowI
+		if until < 0 {
+			until = 0
+		}
+		status.SecondsUntil = &until
+	}
+	return status, nil
+}
+
+// MiningTarget is the header target a template built now must
+// carry: the F328 minimum 2**228 when eligible, else the LWMA
+// expected target (regtest: the constant regtest target).
+// Mirrors Python ChainState.mining_target. This is template
+// selection only -- consensus validation (ExpectedTarget state
+// separation + TARGET-CHECK) is unchanged.
+func (c *ChainState) MiningTarget() (*big.Int, error) {
+	return c.MiningTargetAt(c.now())
+}
+
+// MiningTargetAt is MiningTarget as of now (unix seconds); see
+// MinDiffStatusAt for the eligibility basis.
+func (c *ChainState) MiningTargetAt(now float64) (*big.Int, error) {
+	status, err := c.MinDiffStatusAt(now)
+	if err != nil {
+		return nil, err
+	}
+	return status.MiningTarget, nil
+}
+
 func (c *ChainState) expectedTargetLocked(height int64, parentHash *[32]byte) (*big.Int, error) {
 	if c.Network == "regtest" {
 		return new(big.Int).Set(c.regtestTarget), nil
