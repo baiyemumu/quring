@@ -90,3 +90,20 @@ def test_gpu_work_not_configured(tmp_path):
             app.rpc_dispatch("getwork", {"miner_id": "rig1"})
     finally:
         app.stop()
+
+
+def test_getwork_min_diff_fields(tmp_path):
+    """Regression (issue #20): getwork must return the F328 min-diff
+    status fields, not raise NameError on a bare ``chain`` name."""
+    app = _app(tmp_path)
+    try:
+        job = app.rpc_dispatch("getwork", {"miner_id": "rig1"})
+        assert isinstance(job["min_diff_eligible"], bool)
+        assert job["min_diff_seconds_until"] is None or isinstance(
+            job["min_diff_seconds_until"], int)
+        assert job["seconds_until"] == job["min_diff_seconds_until"]
+        info = app.rpc_dispatch("getmininginfo", {"miner_id": "rig1"})
+        assert job["min_diff_eligible"] == info["min_diff_eligible"]
+        assert job["min_diff_seconds_until"] == info["min_diff_seconds_until"]
+    finally:
+        app.stop()

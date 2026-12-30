@@ -157,9 +157,9 @@ class WorkManager:
             "target_hex": f"{h.target:064x}",
             "min_diff_eligible": job.min_diff_eligible,
             "min_diff_seconds_until":
-                chain.min_diff_status(now)["seconds_until"],
+                self.chain.min_diff_status(now)["seconds_until"],
             "seconds_until":
-                chain.min_diff_status(now)["seconds_until"],
+                self.chain.min_diff_status(now)["seconds_until"],
             "epoch": epoch,
             "seedhash_hex": ethash.get_seedhash(h.height).hex(),
             "dag_size_bytes": ethash.get_datasize(epoch),
